@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.tabletopbanker.server.CopyKeeper
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 /** Keeps this phone's copy of someone else's game up to date while its screen is off. */
@@ -69,10 +70,16 @@ class CopyService : Service() {
         private val current = MutableStateFlow(CopyKeeper.Status.NONE)
         val status: StateFlow<CopyKeeper.Status> = current.asStateFlow()
 
+        /** Only the phone test changes this, so it never touches a real copy. */
+        @Volatile
+        var folder = "backup"
+
+        fun keeper(context: Context, phone: String) = CopyKeeper(File(context.filesDir, folder).apply { mkdirs() }, phone)
+
         /** Asks the host at [address] for a copy of the game, for as long as this phone is in it. */
         fun follow(context: Context, address: String, phone: String) {
             val before = following
-            val keeper = CopyKeeper(context.filesDir, phone)
+            val keeper = keeper(context, phone)
             following = scope.launch {
                 // Two of these must never write to the copy together.
                 before?.cancelAndJoin()

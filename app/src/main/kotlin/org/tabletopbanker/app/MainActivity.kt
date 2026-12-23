@@ -31,6 +31,9 @@ import kotlinx.coroutines.withContext
 import org.tabletopbanker.server.CopyKeeper
 import org.tabletopbanker.server.LocalAddress
 import org.tabletopbanker.server.SavedGame
+import java.io.IOException
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.util.UUID
 
 /** Hosts a game, or joins one on the same wifi. The game itself is the web client in a WebView. */
@@ -114,7 +117,7 @@ class MainActivity : Activity() {
     private fun offerSavedGame() {
         scope?.launch {
             val saved = withContext(Dispatchers.IO) { HostService.savedGame(this@MainActivity).load() }
-            val copy = withContext(Dispatchers.IO) { CopyKeeper(filesDir, guestSecret()).kept() }
+            val copy = withContext(Dispatchers.IO) { CopyService.keeper(this@MainActivity, guestSecret()).kept() }
             if (copy != null) return@launch offerCopy(copy, saved)
             if (saved == null) return@launch host(carryOn = false)
             AlertDialog.Builder(this@MainActivity)
@@ -133,7 +136,7 @@ class MainActivity : Activity() {
             .setMessage(getString(R.string.copy_help, copy.seats.joinToString(", ") { it.name }))
             .setPositiveButton(R.string.take_over) { _, _ -> takeOver() }
             .setNegativeButton(R.string.new_game) { _, _ ->
-                CopyKeeper(filesDir, guestSecret()).forget()
+                CopyService.keeper(this@MainActivity, guestSecret()).forget()
                 if (saved == null) host(carryOn = false) else offerSavedGame()
             }
             .setNeutralButton(R.string.cancel, null)
@@ -149,11 +152,11 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun takeOver() {
+    internal fun takeOver() {
         scope?.launch {
             val joined = guest.value as? Guest.Joined
             CopyService.leave(applicationContext).join()
-            val keeper = CopyKeeper(filesDir, joined?.phone ?: guestSecret())
+            val keeper = CopyService.keeper(this@MainActivity, joined?.phone ?: guestSecret())
             val problem = keeper.takeOver(HostService.savedGame(this@MainActivity), System.currentTimeMillis())
             if (problem == null) return@launch host(carryOn = true)
             if (joined != null) CopyService.follow(applicationContext, joined.address, joined.phone)
@@ -182,17 +185,32 @@ class MainActivity : Activity() {
 
     private fun searchForGames(problem: Int? = null) {
         search?.cancel()
+        CopyService.leave(applicationContext)
         guest.value = Guest.Searching(problem = problem)
         search = scope?.launch {
             NearbyGames(this@MainActivity).search().collect { guest.value = Guest.Searching(it, problem) }
         }
     }
 
-    private fun join(url: String, phone: String = guestSecret()) {
+    internal fun join(url: String, phone: String = guestSecret()) {
         search?.cancel()
         val joined = Guest.Joined(url, phone)
         guest.value = joined
         CopyService.follow(applicationContext, joined.address, phone)
+        scope?.launch {
+            // Some networks drop the request without a word, and the page would stay empty for minutes.
+            if (!canReach(joined.address) && guest.value == joined) searchForGames(R.string.unreachable)
+        }
+    }
+
+    private suspend fun canReach(address: String): Boolean = withContext(Dispatchers.IO) {
+        val (host, port) = address.split(":")
+        try {
+            Socket().use { it.connect(InetSocketAddress(host, port.toInt()), REACH_MS) }
+            true
+        } catch (_: IOException) {
+            false
+        }
     }
 
     private fun leave() {
@@ -321,5 +339,6 @@ class MainActivity : Activity() {
     private companion object {
         const val CHOICE_HEIGHT_DP = 52
         const val SECRET = "phone"
+        const val REACH_MS = 5000
     }
 }
