@@ -2,7 +2,7 @@
 
 An Android app that replaces the paper money in property-trading board games. You keep the board, dice and pieces. The app handles the cash, the property records and the sums.
 
-**Status: early development.** Players can join a game, pay each other and use the bank. Buying property and paying rent come next, and games are not saved yet. The [build plan](docs/PLAN.md) describes what comes next.
+**Status: early development.** You can play a full game: buying, rent, building, bankruptcy and saved games all work. Auctions, trades and undo come next. The [build plan](docs/PLAN.md) describes what comes next.
 
 ## Install
 

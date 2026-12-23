@@ -1,10 +1,12 @@
 import { expect, test } from "vitest";
+import board from "../../boards/saltmarsh-bay.json";
 import { phoneSecret } from "./phone";
-import type { Line, Seat } from "./protocol";
+import type { Board, Line, Seat } from "./protocol";
 import { amountIn, Words } from "./words";
 
-const seat = (id: string, name: string): Seat => ({ id, name, mine: false, online: true, free: false, cash: 0, out: false });
-const words = new Words("£", [seat("p1", "Ann"), seat("p2", "Ben")], 180, 1250);
+const seat = (id: string, name: string): Seat => ({ id, name, mine: false, online: true, free: false, cash: 0, releaseCards: 0, out: false });
+const settings = { startingCash: 1600, payday: 180, centrePot: true, automaticBank: false, privateBalances: false };
+const words = new Words(board as Board, { seats: [seat("p1", "Ann"), seat("p2", "Ben")], settings, pot: 1250 });
 const line = (some: Partial<Line>): Line => ({
   id: 1,
   from: { type: "player", id: "p1" },
@@ -34,6 +36,11 @@ test("the bank's list names the player, and hides private amounts", () => {
 test("requests say what they are for", () => {
   expect(words.request({ type: "bank", action: { type: "collect-payday" } })).toBe("Payday, £180");
   expect(words.request({ type: "bank", action: { type: "collect-pot" } })).toBe("The centre pot, £1,250");
+  expect(words.request({ type: "bank", action: { type: "set-level", streets: ["pebble-row", "netmender-lane"], level: 5 } })).toBe(
+    "Hotel on Pebble Row, Netmender Lane",
+  );
+  const rent = { type: "money", from: "p1", amount: 8, reason: "RENT", property: "pebble-row", note: "" } as const;
+  expect(words.request(rent)).toBe("£8 rent for Pebble Row");
 });
 
 test("only whole amounts the bank accepts are read", () => {

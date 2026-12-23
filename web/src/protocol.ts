@@ -23,13 +23,25 @@ export type BankAction =
   | { type: "collect-payday" }
   | { type: "collect-from-bank"; amount: number; note: string }
   | { type: "collect-pot" }
-  // The screens for these come in milestone 3.
-  | { type: "keep-release-card" | "buy" | "set-level" | "mortgage" | "pay-off-mortgage" };
+  | { type: "keep-release-card" }
+  | { type: "buy" | "mortgage" | "pay-off-mortgage"; property: string }
+  | { type: "set-level"; streets: string[]; level: number };
+
+/** What a player pays without asking anyone. A player can only go bankrupt over one of these, or a bill. */
+export type Payment =
+  | { type: "pay"; to: Account[]; amount: number; note: string }
+  | { type: "pay-fee"; name: string }
+  | { type: "pay-repairs"; perHouse: number; perHotel: number }
+  | { type: "pay-rent"; property: string; dice: number | null; card: boolean };
+
+export type Debt = { type: "bill"; request: number } | { type: "payment"; payment: Payment };
 
 export type Action =
   | BankAction
-  | { type: "pay"; to: Account[]; amount: number; note: string }
-  | { type: "pay-fee"; name: string }
+  | Payment
+  | { type: "charge-rent"; property: string; from: SeatId; dice: number | null; card: boolean }
+  | { type: "use-release-card" }
+  | { type: "go-bankrupt"; debt: Debt }
   | { type: "ask-for-money"; from: SeatId[]; amount: number; note: string }
   | { type: "approve" | "decline" | "withdraw"; request: number };
 
@@ -59,8 +71,18 @@ export interface Seat {
   online: boolean;
   free: boolean;
   cash: number | null;
+  releaseCards: number;
   out: boolean;
 }
+
+/** A property someone owns. Level 1 to 4 is houses, and 5 is a hotel. */
+export interface Holding {
+  owner: SeatId;
+  level: number;
+  mortgaged: boolean;
+}
+
+export type Holdings = Record<string, Holding | undefined>;
 
 export interface Line {
   id: number;
@@ -80,16 +102,29 @@ export interface Table {
   settings: Settings;
   seats: Seat[];
   pot: number;
+  holdings: Holdings;
+  housesLeft: number;
+  hotelsLeft: number;
   requests: Request[];
   accounts: Record<SeatId, Line[]>;
   bankLog: Line[];
   winner: SeatId | null;
 }
 
-/** The parts of a board that these screens need. */
 export interface Board {
   name: string;
   currency: string;
+  fullSetMultiplier: number;
+  releaseCards: number;
+  sets: {
+    id: string;
+    name: string;
+    color: string;
+    buildCost: number;
+    streets: { id: string; name: string; price: number; rents: number[] }[];
+  }[];
+  transport: { price: number; rents: number[]; places: { id: string; name: string }[] };
+  utilities: { price: number; diceMultipliers: number[]; places: { id: string; name: string }[] };
   fees: { name: string; amount: number }[];
 }
 
@@ -97,7 +132,7 @@ export type Body =
   | { type: "join"; name: string }
   | { type: "remove" | "free" | "claim"; seat: SeatId }
   | { type: "settings"; settings: Settings }
-  | { type: "start" }
+  | { type: "start" | "again" }
   | { type: "play"; seat: SeatId; action: Action; override?: boolean };
 
 export interface Message {

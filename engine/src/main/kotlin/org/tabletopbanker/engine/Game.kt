@@ -38,7 +38,7 @@ class Game private constructor(entries: List<Entry>) {
     fun submit(command: Command, at: Long): Decision {
         if (command.id in applied) return Decision.Repeated
         val events = try {
-            Rules(state, command).events()
+            Rules(state, command, recent(at)).events()
         } catch (stopped: Stopped) {
             return stopped.decision
         }
@@ -46,6 +46,10 @@ class Game private constructor(entries: List<Entry>) {
         record(entry, events)
         return Decision.Accepted(entry)
     }
+
+    /** What happened in the last couple of minutes, to notice rent that is about to be paid twice. */
+    private fun recent(at: Long): List<Event> =
+        entries.asReversed().asSequence().takeWhile { at - it.at < SAME_VISIT_MS }.flatMap { it.events }.toList()
 
     private fun record(entry: Entry, events: List<Event>) {
         require(entry.number == entries.size) { "Entry ${entry.number} is out of order." }
@@ -77,6 +81,7 @@ class Game private constructor(entries: List<Entry>) {
         /** Rebuilds a game from its [log], for example after a restart. */
         fun replay(log: List<Entry>): Game = Game(log)
 
+        private const val SAME_VISIT_MS = 120_000L
         private const val MOST_PLAYERS = 12
         private const val LONGEST_NAME = 30
     }

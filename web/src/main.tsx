@@ -4,7 +4,9 @@ import { Connection, NOTHING_YET, type View } from "./connection";
 import { Lobby } from "./Lobby";
 import { phoneSecret } from "./phone";
 import { Play } from "./Play";
-import type { Body, Result } from "./protocol";
+import { groups, type Group } from "./property";
+import type { Body, Result, Table } from "./protocol";
+import { RaiseSheet } from "./RaiseSheet";
 import { Sheet } from "./Sheet";
 import "./style.css";
 import { Words } from "./words";
@@ -39,12 +41,8 @@ function App({ phone }: { phone: string }) {
   }, [connection]);
 
   const { board, table, online, waiting } = view;
-  const words = new Words(
-    board ? board.currency : "",
-    table ? table.seats : [],
-    table ? table.settings.payday : 0,
-    table ? table.pot : 0,
-  );
+  const words = new Words(board, table);
+  const all = useMemo(() => (board ? groups(board) : []), [board]);
   const send = (body: Body) => connection.send(body);
 
   return (
@@ -56,9 +54,11 @@ function App({ phone }: { phone: string }) {
         <Lobby table={table} words={words} address={view.address} busy={waiting.length > 0} send={send} />
       )}
       {board && table && table.started && (
-        <Play table={table} board={board} words={words} waiting={waiting.length > 0} send={send} />
+        <Play table={table} board={board} all={all} words={words} waiting={waiting.length > 0} send={send} />
       )}
-      {problem && <Explain problem={problem} words={words} send={send} close={() => setProblem(null)} />}
+      {problem && table && (
+        <Explain problem={problem} table={table} all={all} words={words} send={send} close={() => setProblem(null)} />
+      )}
     </>
   );
 }
@@ -73,8 +73,15 @@ function status({ online, table, waiting }: View): string {
 }
 
 /** Says why the host did not do something, and offers to go ahead when it was only a warning. */
-function Explain(props: { problem: Problem; words: Words; send: (body: Body) => void; close: () => void }) {
-  const { problem, words, send, close } = props;
+function Explain(props: {
+  problem: Problem;
+  table: Table;
+  all: Group[];
+  words: Words;
+  send: (body: Body) => void;
+  close: () => void;
+}) {
+  const { problem, table, all, words, send, close } = props;
   const { body, result } = problem;
   if (result.type === "warned") {
     return (
@@ -96,14 +103,8 @@ function Explain(props: { problem: Problem; words: Words; send: (body: Body) => 
     );
   }
   if (result.type === "cannot-pay") {
-    return (
-      <Sheet title="Not enough money" close={close}>
-        <p>
-          This costs {words.money(result.owed)}, and there is {words.money(result.cash)} left.
-          {result.couldRaise > 0 && ` Selling and mortgaging could raise ${words.money(result.couldRaise)}.`}
-        </p>
-      </Sheet>
-    );
+    if (body.type !== "play") return null;
+    return <RaiseSheet body={body} owed={result.owed} table={table} all={all} words={words} send={send} close={close} />;
   }
   return (
     <Sheet title="That did not work" close={close}>

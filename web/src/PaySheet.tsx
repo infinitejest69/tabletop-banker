@@ -1,5 +1,6 @@
 import { useState } from "preact/hooks";
 import { Sheet } from "./Sheet";
+import { HOTEL } from "./property";
 import type { Account, Action, Board, Seat, Table } from "./protocol";
 import { amountIn, type Words } from "./words";
 
@@ -118,6 +119,7 @@ export function PaySheet({ table, board, words, me, start, act, close }: Props) 
         </button>
       </form>
 
+      {paying && <Repairs table={table} words={words} me={me} act={act} close={close} />}
       {paying && board.fees.length > 0 && (
         <section>
           <h2>Fees on the board</h2>
@@ -140,6 +142,51 @@ export function PaySheet({ table, board, words, me, start, act, close }: Props) 
         </section>
       )}
     </Sheet>
+  );
+}
+
+/** A card that charges for every building. The host counts them again. */
+function Repairs({ table, words, me, act, close }: Pick<Props, "table" | "words" | "me" | "act" | "close">) {
+  const [house, setHouse] = useState("");
+  const [hotel, setHotel] = useState("");
+  let houses = 0;
+  let hotels = 0;
+  for (const id of Object.keys(table.holdings)) {
+    const holding = table.holdings[id]!;
+    if (holding.owner !== me.id) continue;
+    if (holding.level === HOTEL) hotels++;
+    else houses += holding.level;
+  }
+  if (houses + hotels === 0) return null;
+  const total = houses * amountIn(house) + hotels * amountIn(hotel);
+  const field = (id: string, label: string, value: string, set: (value: string) => void) => (
+    <div>
+      <label for={id}>{label}</label>
+      <input id={id} inputMode="numeric" autocomplete="off" value={value} onInput={(event) => set(event.currentTarget.value)} />
+    </div>
+  );
+  return (
+    <section>
+      <h2>Repairs card</h2>
+      <p>
+        {me.name} has {houses} {houses === 1 ? "house" : "houses"} and {hotels} {hotels === 1 ? "hotel" : "hotels"}.
+      </p>
+      <div class="halves">
+        {field("per-house", "For each house", house, setHouse)}
+        {field("per-hotel", "For each hotel", hotel, setHotel)}
+      </div>
+      <button
+        type="button"
+        class="wide"
+        disabled={total === 0}
+        onClick={() => {
+          act({ type: "pay-repairs", perHouse: amountIn(house), perHotel: amountIn(hotel) });
+          close();
+        }}
+      >
+        Pay repairs {total > 0 && words.money(total)}
+      </button>
+    </section>
   );
 }
 

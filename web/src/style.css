@@ -348,8 +348,41 @@ button[aria-pressed="true"] {
   margin-bottom: 0.75rem;
 }
 
+.notices {
+  max-width: 34rem;
+  margin: 0 auto;
+  padding: 0 1.125rem;
+}
+
 main.game {
-  padding-top: 0.25rem;
+  padding-top: 1rem;
+  padding-bottom: 6rem;
+}
+
+.pages {
+  position: fixed;
+  z-index: 1;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 11rem));
+  grid-gap: 0.375rem;
+  justify-content: center;
+  padding: 0.5rem 0.625rem;
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--soft);
+  background: #fff;
+}
+
+.pages button {
+  background: transparent;
+  border-radius: 1.5625rem;
+}
+
+.pages button[aria-current] {
+  background: var(--ink);
+  color: #fff;
 }
 
 .balance h1:not(.hidden) {
@@ -402,6 +435,115 @@ main.game {
 .answers button.yes {
   background: #fff;
   color: var(--ink);
+}
+
+/* Property */
+
+button.set[aria-pressed="true"] {
+  box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--ink);
+}
+
+.quiet {
+  color: var(--quiet);
+  font-weight: 400;
+}
+
+.deeds {
+  margin-top: 1rem;
+  border-radius: 1rem;
+  background: #f3f2f9;
+  overflow: hidden;
+}
+
+.deeds h2 {
+  display: flex;
+  justify-content: space-between;
+  margin: 0;
+  padding: 0.5rem 1rem;
+}
+
+.deeds button {
+  width: 100%;
+  border-radius: 0;
+  background: transparent;
+}
+
+.deeds button + button {
+  border-top: 1px solid var(--soft);
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+  grid-gap: 0.625rem;
+}
+
+.tiles button {
+  display: flex;
+  flex-direction: column;
+  padding: 0.5rem 0.75rem 0.625rem;
+  border-top: 0.625rem solid;
+  text-align: left;
+}
+
+.tiles span {
+  font-weight: 400;
+}
+
+.picked {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 1rem;
+  padding: 0.75rem 0.75rem 0.75rem 1rem;
+  border-radius: 1rem;
+}
+
+.picked button {
+  background: #fff;
+  color: var(--ink);
+}
+
+.rents {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.rents th,
+.rents td {
+  padding: 0.4rem 0.625rem;
+  border-bottom: 1px solid var(--soft);
+  font-weight: 400;
+  text-align: left;
+}
+
+.rents td {
+  text-align: right;
+}
+
+.rents .now > * {
+  background: var(--sun);
+  font-weight: 700;
+}
+
+.streets,
+.options {
+  margin: 0.625rem 0;
+}
+
+.halves {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-gap: 0.625rem;
+}
+
+.first {
+  margin-top: 0 !important;
+}
+
+button.danger {
+  background: var(--alert);
+  color: #fff;
 }
 
 /* Sheets */

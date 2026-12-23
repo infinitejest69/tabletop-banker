@@ -20,12 +20,14 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.tabletopbanker.server.LocalAddress
 
 /** Hosts a game, or joins one on the same wifi. The game itself is the web client in a WebView. */
@@ -50,7 +52,7 @@ class MainActivity : Activity() {
             when (HostService.state.value) {
                 is HostService.State.Running -> stopHosting()
                 HostService.State.Starting -> Unit
-                else -> host()
+                else -> offerSavedGame()
             }
         }
         findViewById<View>(R.id.join).setOnClickListener {
@@ -83,13 +85,26 @@ class MainActivity : Activity() {
         super.onStop()
     }
 
-    private fun host() {
+    private fun offerSavedGame() {
+        scope?.launch {
+            val saved = withContext(Dispatchers.IO) { HostService.savedGame(this@MainActivity).load() }
+            if (saved == null) return@launch host(carryOn = false)
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle(R.string.saved_title)
+                .setMessage(getString(R.string.saved_help, saved.seats.joinToString(", ") { it.name }))
+                .setPositiveButton(R.string.carry_on) { _, _ -> host(carryOn = true) }
+                .setNegativeButton(R.string.new_game) { _, _ -> host(carryOn = false) }
+                .show()
+        }
+    }
+
+    private fun host(carryOn: Boolean) {
         leave()
         // Hosting works without it. Android just hides the notification.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
         }
-        HostService.start(this)
+        HostService.start(this, carryOn)
     }
 
     private fun searchForGames(problem: Int? = null) {

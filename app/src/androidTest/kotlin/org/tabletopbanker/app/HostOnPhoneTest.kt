@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.tabletopbanker.engine.Account
@@ -27,6 +28,7 @@ import org.tabletopbanker.server.Body
 import org.tabletopbanker.server.Hello
 import org.tabletopbanker.server.Message
 import org.tabletopbanker.server.protocol
+import java.io.File
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
@@ -36,11 +38,23 @@ class HostOnPhoneTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
 
+    @Before
+    fun keepRealGamesSafe() {
+        HostService.saveName = "test-game"
+        forget()
+    }
+
     @After
-    fun stop() = HostService.stop(context)
+    fun stop() {
+        HostService.stop(context)
+        forget()
+        HostService.saveName = "game"
+    }
+
+    private fun forget() = File(context.filesDir, "test-game").delete()
 
     @Test
-    fun aGuestJoinsAndPaysTheHost() = runBlocking {
+    fun aGuestPaysTheHostAndTheGameIsThereAfterARestart() = runBlocking {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
         }
@@ -62,11 +76,18 @@ class HostOnPhoneTest {
                     evaluate(screen, type)
                     until(screen, "$PRESS('Join')")
                     until(screen, "$PRESS('Start the game')")
-                    until(screen, "document.querySelector('.balance output') != null")
+                    until(screen, "$BALANCE != ''")
                     say(Message("pay", Body.Play("p1", Pay(listOf(Account.Player("p2")), 50))))
-                    until(screen, "document.querySelector('.balance output').textContent.indexOf('1,650') >= 0")
+                    until(screen, "$BALANCE.indexOf('1,650') >= 0")
                 }
             }
+
+            HostService.stop(context)
+            HostService.state.first { it == HostService.State.Off }
+            HostService.start(context, carryOn = true)
+            HostService.state.first { it is HostService.State.Running }
+            val screen = activity.findViewById<WebView>(R.id.game)
+            until(screen, "location.hash.length > 1 && $BALANCE.indexOf('1,650') >= 0")
         }
     }
 
@@ -84,6 +105,8 @@ class HostOnPhoneTest {
     }
 
     private companion object {
+        const val BALANCE = "(document.querySelector('.balance output') || {textContent: ''}).textContent"
+
         /** Presses the button with this label, and says whether it could. Written for old browsers. */
         const val PRESS = "(function (label) {" +
             "var buttons = document.querySelectorAll('button');" +

@@ -6,6 +6,7 @@ import kotlinx.serialization.json.Json
 import org.tabletopbanker.engine.Account
 import org.tabletopbanker.engine.Action
 import org.tabletopbanker.engine.Board
+import org.tabletopbanker.engine.Holding
 import org.tabletopbanker.engine.Reason
 import org.tabletopbanker.engine.Request
 import org.tabletopbanker.engine.Settings
@@ -57,6 +58,11 @@ sealed interface Body {
     @SerialName("claim")
     data class Claim(val seat: String) : Body
 
+    /** Back to the lobby with the same players, once the game is over. */
+    @Serializable
+    @SerialName("again")
+    data object Again : Body
+
     @Serializable
     @SerialName("play")
     data class Play(val seat: String, val action: Action, val override: Boolean = false) : Body
@@ -89,6 +95,10 @@ sealed interface Update {
         val settings: Settings,
         val seats: List<SeatView>,
         val pot: Long,
+        /** Properties not listed here belong to the bank. */
+        val holdings: Map<String, Holding>,
+        val housesLeft: Int,
+        val hotelsLeft: Int,
         val requests: List<Request>,
         /** For each player on this phone, their latest payments, newest first. */
         val accounts: Map<String, List<Line>>,
@@ -109,6 +119,7 @@ data class SeatView(
     val free: Boolean,
     /** Null when balances are private and this is someone else's. */
     val cash: Long?,
+    val releaseCards: Int,
     val out: Boolean,
 )
 
