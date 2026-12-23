@@ -1,11 +1,16 @@
 import { useRef, useState } from "preact/hooks";
+import { BuySheet } from "./BuySheet";
 import { PaySheet, type Direction } from "./PaySheet";
+import { Portfolio } from "./Portfolio";
+import type { Group } from "./property";
+import { Rent } from "./Rent";
 import type { Action, Board, Body, Line, Request, Seat, SeatId, Table } from "./protocol";
 import type { Words } from "./words";
 
 interface Props {
   table: Table;
   board: Board;
+  all: Group[];
   words: Words;
   waiting: boolean;
   send: (body: Body) => void;
@@ -29,11 +34,26 @@ export function Play(props: Props) {
   return (
     <>
       <nav class="tabs" aria-label="Main">
-        <button type="button" class="game" aria-current={tab === "game" ? "page" : undefined} onClick={() => setTab("game")}>
+        <button
+          type="button"
+          class="game"
+          aria-current={tab === "game" ? "page" : undefined}
+          onClick={() => setTab("game")}
+        >
           My game
         </button>
-        <button type="button" class="bank" aria-current={tab === "bank" ? "page" : undefined} onClick={() => setTab("bank")}>
-          Bank{forBank.length > 0 && <span class="badge" aria-label={`, ${forBank.length} waiting`}>{forBank.length}</span>}
+        <button
+          type="button"
+          class="bank"
+          aria-current={tab === "bank" ? "page" : undefined}
+          onClick={() => setTab("bank")}
+        >
+          Bank
+          {forBank.length > 0 && (
+            <span class="badge" aria-label={`, ${forBank.length} waiting`}>
+              {forBank.length}
+            </span>
+          )}
         </button>
       </nav>
       {tab === "bank" ? (
@@ -47,17 +67,26 @@ export function Play(props: Props) {
   );
 }
 
+type Page = "account" | "property" | "rent";
+const PAGES: { page: Page; name: string }[] = [
+  { page: "account", name: "Account" },
+  { page: "property", name: "Property" },
+  { page: "rent", name: "Rent" },
+];
+
 type Act = (seat: SeatId, action: Action) => void;
 
-function Game(
-  props: Props & { me: Seat; mine: Seat[]; pick: (seat: SeatId) => void; act: Act; toAnswer: Request[] },
-) {
-  const { table, board, words, waiting, me, mine, pick, act, toAnswer } = props;
+function Game(props: Props & { me: Seat; mine: Seat[]; pick: (seat: SeatId) => void; act: Act; toAnswer: Request[] }) {
+  const { table, board, all, words, waiting, me, mine, pick, act, toAnswer, send } = props;
+  const [page, setPage] = useState<Page>("account");
+  const [buying, setBuying] = useState(false);
   const [sheet, setSheet] = useState<{ direction: Direction; pot?: boolean } | null>(null);
   const once = useOnce();
   const asked = table.requests.filter((request) => request.by === me.id);
   const asksFor = (type: string) => asked.some(({ ask }) => ask.type === "bank" && ask.action.type === type);
   const lines = table.accounts[me.id] || [];
+  const playing = !me.out && !table.winner;
+  const does = (action: Action) => act(me.id, action);
 
   return (
     <>
@@ -69,7 +98,9 @@ function Game(
                 <button key={seat.id} type="button" aria-pressed={seat.id === me.id} onClick={() => pick(seat.id)}>
                   {seat.name}
                   {toAnswer.some(({ ask }) => ask.type === "money" && ask.from === seat.id) && (
-                    <span class="badge" aria-label=", has a bill">!</span>
+                    <span class="badge" aria-label=", has a bill">
+                      !
+                    </span>
                   )}
                 </button>
               ))}
@@ -79,85 +110,140 @@ function Game(
           <div class="balance">
             <h1 class={mine.length > 1 ? "hidden" : ""}>{me.name}</h1>
             <output>{words.money(me.cash || 0)}</output>
-            {table.winner && <p class="strong">{table.winner === me.id ? "You won the game!" : `${words.name(table.winner)} won the game.`}</p>}
+            {table.winner && (
+              <p class="strong">
+                {table.winner === me.id ? "You won the game!" : `${words.name(table.winner)} won the game.`}
+              </p>
+            )}
             {me.out && !table.winner && <p class="strong">You are out of the game.</p>}
           </div>
         </div>
       </header>
-      <main class="game">
+      <div class="notices">
         <Answers requests={toAnswer} table={table} words={words} act={act} />
-
-        {!me.out && !table.winner && (
-          <div class="actions">
-            {table.settings.payday > 0 && (
-              <button
-                type="button"
-                class="dark"
-                disabled={waiting || asksFor("collect-payday")}
-                onClick={() => once(() => act(me.id, { type: "collect-payday" }))}
-              >
-                {asksFor("collect-payday") ? "Asked for payday" : `Payday ${words.money(table.settings.payday)}`}
-              </button>
-            )}
-            <button type="button" class="dark" onClick={() => setSheet({ direction: "pay" })}>
-              Pay
-            </button>
-            <button type="button" onClick={() => setSheet({ direction: "collect" })}>
-              Collect
-            </button>
-            {table.settings.centrePot && (
-              <button
-                type="button"
-                disabled={waiting || table.pot === 0 || asksFor("collect-pot")}
-                onClick={() => once(() => act(me.id, { type: "collect-pot" }))}
-              >
-                {asksFor("collect-pot") ? "Asked for pot" : `Take pot ${words.money(table.pot)}`}
-              </button>
-            )}
-          </div>
+        {table.winner && table.host && (
+          <button type="button" class="main wide" onClick={() => send({ type: "again" })}>
+            New game with the same players
+          </button>
         )}
+      </div>
+      {page === "property" && (
+        <Portfolio
+          key={me.id}
+          table={table}
+          board={board}
+          all={all}
+          words={words}
+          me={me}
+          playing={playing}
+          act={does}
+          buy={() => setBuying(true)}
+        />
+      )}
+      {page === "rent" && playing && (
+        <Rent key={me.id} table={table} board={board} all={all} words={words} me={me} act={does} />
+      )}
+      {page === "rent" && !playing && (
+        <main class="game">
+          <p>There is no more rent to pay.</p>
+        </main>
+      )}
+      {page === "account" && (
+        <main class="game">
+          {playing && (
+            <div class="actions">
+              {table.settings.payday > 0 && (
+                <button
+                  type="button"
+                  class="dark"
+                  disabled={waiting || asksFor("collect-payday")}
+                  onClick={() => once(() => act(me.id, { type: "collect-payday" }))}
+                >
+                  {asksFor("collect-payday") ? "Asked for payday" : `Payday ${words.money(table.settings.payday)}`}
+                </button>
+              )}
+              <button type="button" class="dark" onClick={() => setBuying(true)}>
+                Buy property
+              </button>
+              <button type="button" onClick={() => setSheet({ direction: "pay" })}>
+                Pay
+              </button>
+              <button type="button" onClick={() => setSheet({ direction: "collect" })}>
+                Collect
+              </button>
+              {table.settings.centrePot && (
+                <button
+                  type="button"
+                  disabled={waiting || table.pot === 0 || asksFor("collect-pot")}
+                  onClick={() => once(() => act(me.id, { type: "collect-pot" }))}
+                >
+                  {asksFor("collect-pot") ? "Asked for pot" : `Take pot ${words.money(table.pot)}`}
+                </button>
+              )}
+            </div>
+          )}
 
-        {asked.length > 0 && (
+          {asked.length > 0 && (
+            <section>
+              <h2>Waiting for an answer</h2>
+              <ul class="list">
+                {asked.map((request) => (
+                  <li key={request.id}>
+                    <span>
+                      <strong>{words.name(words.answers(request, table.banker))}</strong>
+                      <br />
+                      {words.request(request.ask)}
+                    </span>
+                    <button
+                      type="button"
+                      class="small"
+                      onClick={() => act(me.id, { type: "withdraw", request: request.id })}
+                    >
+                      Cancel
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
           <section>
-            <h2>Waiting for an answer</h2>
+            <h2>Payments</h2>
             <ul class="list">
-              {asked.map((request) => (
-                <li key={request.id}>
-                  <span>
-                    <strong>{words.name(words.answers(request, table.banker))}</strong>
-                    <br />
-                    {words.request(request.ask)}
-                  </span>
-                  <button type="button" class="small" onClick={() => act(me.id, { type: "withdraw", request: request.id })}>
-                    Cancel
-                  </button>
-                </li>
+              {lines.map((line) => (
+                <OwnLine key={line.id} line={line} seat={me.id} words={words} />
               ))}
             </ul>
           </section>
-        )}
-
-        <section>
-          <h2>Payments</h2>
-          <ul class="list">
-            {lines.map((line) => (
-              <OwnLine key={line.id} line={line} seat={me.id} words={words} />
-            ))}
-          </ul>
-        </section>
-
-        {sheet && (
-          <PaySheet
-            table={table}
-            board={board}
-            words={words}
-            me={me}
-            start={sheet}
-            act={(action) => act(me.id, action)}
-            close={() => setSheet(null)}
-          />
-        )}
-      </main>
+        </main>
+      )}
+      {sheet && (
+        <PaySheet
+          table={table}
+          board={board}
+          words={words}
+          me={me}
+          start={sheet}
+          act={(action) => act(me.id, action)}
+          close={() => setSheet(null)}
+        />
+      )}
+      {buying && <BuySheet table={table} all={all} words={words} me={me} act={does} close={() => setBuying(false)} />}
+      <nav class="pages" aria-label="My game">
+        {PAGES.map((one) => (
+          <button
+            key={one.page}
+            type="button"
+            aria-current={page === one.page ? "page" : undefined}
+            onClick={() => {
+              setPage(one.page);
+              window.scrollTo(0, 0);
+            }}
+          >
+            {one.name}
+          </button>
+        ))}
+      </nav>
     </>
   );
 }
@@ -193,7 +279,11 @@ function Answers({ requests, table, words, act }: { requests: Request[]; table: 
         return (
           <li key={request.id} class={bank ? "bank" : ""}>
             <p>
-              <strong>{bank ? `${words.name(request.by)} asks the bank` : `${words.name(request.by)} asks ${words.name(answerer)}`}</strong>
+              <strong>
+                {bank
+                  ? `${words.name(request.by)} asks the bank`
+                  : `${words.name(request.by)} asks ${words.name(answerer)}`}
+              </strong>
               <br />
               {words.request(request.ask)}
             </p>
@@ -224,7 +314,11 @@ function Bank({ table, words, act, forBank, send }: Props & { act: Act; forBank:
         <h1>{runsBank ? "You run the bank" : `${words.name(table.banker)} runs the bank`}</h1>
         {table.settings.automaticBank && <p>The bank says yes to everything, so there is nothing to approve.</p>}
         {!table.settings.automaticBank && runsBank && forBank.length === 0 && <p>Nothing to approve.</p>}
-        {table.settings.centrePot && <p>Centre pot: <strong>{words.money(table.pot)}</strong></p>}
+        {table.settings.centrePot && (
+          <p>
+            Centre pot: <strong>{words.money(table.pot)}</strong>
+          </p>
+        )}
       </header>
 
       <Answers requests={forBank} table={table} words={words} act={act} />
@@ -253,7 +347,13 @@ function Bank({ table, words, act, forBank, send }: Props & { act: Act; forBank:
               <span>
                 <strong>{seat.name}</strong>
                 <br />
-                {seat.out ? "Out of the game" : seat.free ? "Waiting for a phone" : seat.online ? "Connected" : "Not connected"}
+                {seat.out
+                  ? "Out of the game"
+                  : seat.free
+                    ? "Waiting for a phone"
+                    : seat.online
+                      ? "Connected"
+                      : "Not connected"}
                 {table.host && !seat.free && !seat.online && !seat.mine && !seat.out && (
                   <button type="button" class="small below" onClick={() => send({ type: "free", seat: seat.id })}>
                     Let another phone play as {seat.name}
@@ -306,8 +406,8 @@ function Watching({ table, send }: { table: Table; send: (body: Body) => void })
         </div>
       ) : (
         <p>
-          If you were already playing, close the game on your other phone. Then ask the host to open the Bank tab and let
-          another phone play as you.
+          If you were already playing, close the game on your other phone. Then ask the host to open the Bank tab and
+          let another phone play as you.
         </p>
       )}
     </main>

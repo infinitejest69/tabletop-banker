@@ -24,7 +24,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.tabletopbanker.engine.Board
 import org.tabletopbanker.server.GameHost
+import org.tabletopbanker.server.GameStore
 import org.tabletopbanker.server.Table
+import java.io.File
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -40,7 +42,9 @@ class HostService : Service() {
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile
     private var host: GameHost? = null
+    private var starting = false
     private var announcement: AutoCloseable? = null
     private var awake: PowerManager.WakeLock? = null
 
@@ -48,9 +52,12 @@ class HostService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         showNotification()
-        if (host == null) startHost()
-        // The game is not saved yet, so a restart by Android would only show an empty one.
-        return START_NOT_STICKY
+        if (!starting) {
+            starting = true
+            // Without an intent, Android stopped the app for memory and is bringing the game back.
+            startHost(carryOn = intent?.getBooleanExtra(CARRY_ON, false) ?: true)
+        }
+        return START_STICKY
     }
 
     override fun onDestroy() {
@@ -66,19 +73,19 @@ class HostService : Service() {
         super.onDestroy()
     }
 
-    private fun startHost() {
+    private fun startHost(carryOn: Boolean) {
         val secret = UUID.randomUUID().toString()
-        val table = Table(Board.bundled(), secret)
-        val host = GameHost(table, readFile = ::readWebClient).also { host = it }
         awake = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "tabletopbanker:host")
             .apply { acquire(TimeUnit.HOURS.toMillis(LONGEST_GAME_HOURS)) }
         current.value = State.Starting
         scope.launch {
             current.value = try {
+                val table = Table(Board.bundled(), secret, savedGame(this@HostService), carryOn)
+                val host = GameHost(table, readFile = ::readWebClient).also { host = it }
                 val port = startOnFreePort(host)
                 withContext(Dispatchers.Main) { announcement = NearbyGames(this@HostService).announce(port) }
-                playing = { table.started }
+                playing = { table.playing }
                 State.Running("http://127.0.0.1:$port/#host=$secret")
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -128,18 +135,26 @@ class HostService : Service() {
     companion object {
         private const val CHANNEL = "host"
         private const val NOTIFICATION = 1
+        private const val CARRY_ON = "carry-on"
         private const val LONGEST_GAME_HOURS = 8L
 
         private val current = MutableStateFlow<State>(State.Off)
         val state: StateFlow<State> = current.asStateFlow()
 
-        /** Whether stopping now would end a game in progress. */
+        /** Whether stopping now would interrupt a game. */
         @Volatile
         var playing: () -> Boolean = { false }
             private set
 
-        fun start(context: Context) {
-            context.startForegroundService(Intent(context, HostService::class.java))
+        /** Only the phone test changes this, so it never touches a real game. */
+        @Volatile
+        var saveName = "game"
+
+        fun savedGame(context: Context) = GameStore(File(context.filesDir, saveName))
+
+        /** Begins with the saved game if [carryOn] is set, and otherwise in the lobby. */
+        fun start(context: Context, carryOn: Boolean) {
+            context.startForegroundService(Intent(context, HostService::class.java).putExtra(CARRY_ON, carryOn))
         }
 
         fun stop(context: Context) {

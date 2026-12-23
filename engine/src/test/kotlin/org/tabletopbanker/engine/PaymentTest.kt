@@ -64,7 +64,7 @@ class PaymentTest {
     fun streetRentFollowsWhatIsBuilt() {
         table.refused(BEN, PayRent(PEBBLE), "Nobody owns Pebble Row.")
         table.owns(ANN, PEBBLE)
-        fun rent(property: String = PEBBLE) = table.does(BEN, PayRent(property)).events.filterIsInstance<MoneyMoved>().single().amount
+        fun rent(property: String = PEBBLE) = table.also { it.wait(3) }.does(BEN, PayRent(property)).events.filterIsInstance<MoneyMoved>().single().amount
         assertEquals(4, rent())
         table.owns(ANN, NETMENDER)
         assertEquals(8, rent())
@@ -79,7 +79,7 @@ class PaymentTest {
     @Test
     fun transportAndUtilityRentFollowsHowManyAreOwned() {
         table.owns(ANN, FERRY, POWER)
-        fun rent(action: PayRent) = table.does(BEN, action).events.filterIsInstance<MoneyMoved>().single().amount
+        fun rent(action: PayRent) = table.also { it.wait(3) }.does(BEN, action).events.filterIsInstance<MoneyMoved>().single().amount
         assertEquals(30, rent(PayRent(FERRY)))
         assertEquals(60, rent(PayRent(FERRY, card = true)))
         assertEquals(35, rent(PayRent(POWER, dice = 7)))
@@ -108,9 +108,31 @@ class PaymentTest {
         assertEquals(996, table.cash(CAT))
         table.refused(CAT, ChargeRent(PEBBLE, BEN), "Cat does not own Pebble Row.")
         table.refused(BEN, ChargeRent(PEBBLE, BEN), "Choose someone other than yourself.")
+        table.wait(3)
         table.does(BEN, ChargeRent(PEBBLE, CAT))
         table.refused(BEN, ChargeRent(PEBBLE, CAT), "You are already waiting for an answer to that.")
         table.setCash(CAT, 5)
         table.cannotPay(CAT, Approve(table.request()), owed = 8, couldRaise = 0)
+    }
+
+    @Test
+    fun aBillAndAPaymentForTheSameVisitAreNotBothTakenByAccident() {
+        table.owns(ANN, PEBBLE)
+        val paid = "Ben paid rent on Pebble Row less than 2 minutes ago."
+        table.does(ANN, ChargeRent(PEBBLE, BEN))
+        val bill = table.request()
+        table.warned(BEN, PayRent(PEBBLE), "Ann has already sent Ben a bill for this. Answer that instead, or you could pay twice.")
+        table.does(BEN, PayRent(PEBBLE), override = true)
+        table.warned(BEN, Approve(bill), paid)
+        table.does(BEN, Decline(bill))
+        table.warned(ANN, ChargeRent(PEBBLE, BEN), paid)
+        table.warned(BEN, PayRent(PEBBLE), paid)
+        assertEquals(996, table.cash(BEN))
+
+        // Someone else landing there is a different visit, and so is Ben coming back later.
+        table.does(CAT, PayRent(PEBBLE))
+        table.wait(2)
+        table.does(BEN, PayRent(PEBBLE))
+        assertEquals(992, table.cash(BEN))
     }
 }

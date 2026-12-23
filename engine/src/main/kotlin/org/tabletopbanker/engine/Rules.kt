@@ -8,7 +8,7 @@ import kotlin.math.abs
 internal class Stopped(val decision: Decision) : Exception(null, null, false, false)
 
 /** Works out what one [command] does to the game, or why it cannot happen. Nothing here changes [state]. */
-internal class Rules(private val state: GameState, private val command: Command) {
+internal class Rules(private val state: GameState, private val command: Command, private val recent: List<Event>) {
     private val board = state.board
 
     fun events(): List<Event> {
@@ -19,7 +19,12 @@ internal class Rules(private val state: GameState, private val command: Command)
         if (me.out && command.action !is Approve && command.action !is Decline) refuse("You are out of the game.")
         return when (val action = command.action) {
             is BankAction -> askBank(me, action)
-            is Payment -> payments(me, action).also { afford(me, it) }
+            is Payment -> {
+                val payments = payments(me, action)
+                afford(me, payments)
+                if (action is PayRent) warnUnlessOverridden(paidAlready(me, action.property) + billedAlready(me, action.property))
+                payments
+            }
             is ChargeRent -> chargeRent(me, action)
             is AskForMoney -> askForMoney(me, action)
             UseReleaseCard -> useReleaseCard(me)
@@ -184,12 +189,25 @@ internal class Rules(private val state: GameState, private val command: Command)
         }
     }
 
+    // A bill and a payment for the same visit can cross, so ask before taking both.
+
+    private fun paidAlready(payer: Player, property: String): List<String> {
+        val paid = recent.any { it is MoneyMoved && it.reason == Reason.RENT && it.property == property && it.from == payer.account }
+        return if (paid) listOf("${payer.name} paid rent on ${property(property).name} less than 2 minutes ago.") else emptyList()
+    }
+
+    private fun billedAlready(payer: Player, property: String): List<String> {
+        val bill = state.requests.find { (it.ask as? Ask.OfPlayer)?.let { ask -> ask.from == payer.id && ask.property == property } ?: false }
+        return if (bill == null) emptyList() else listOf("${name(bill.by)} has already sent ${payer.name} a bill for this. Answer that instead, or you could pay twice.")
+    }
+
     // Asking other players for money
 
     private fun chargeRent(me: Player, action: ChargeRent): List<Event> {
         val property = property(action.property)
         val amount = rent(property, holding(me, property), action.dice, action.card)
         val payer = other(me, action.from)
+        warnUnlessOverridden(paidAlready(payer, property.id))
         return listOf(newRequest(me, Ask.OfPlayer(payer.id, amount, Reason.RENT, property.id)))
     }
 
@@ -219,7 +237,10 @@ internal class Rules(private val state: GameState, private val command: Command)
             }
             is Ask.OfPlayer -> {
                 val payer = checkNotNull(state.player(ask.from))
-                move(payer.account, asker.account, ask.amount, ask.reason, ask.property, ask.note).also { afford(payer, it) }
+                val payment = move(payer.account, asker.account, ask.amount, ask.reason, ask.property, ask.note)
+                afford(payer, payment)
+                if (ask.reason == Reason.RENT) warnUnlessOverridden(paidAlready(payer, checkNotNull(ask.property)))
+                payment
             }
         }
         return events + RequestClosed(request.id, Outcome.APPROVED)

@@ -161,13 +161,13 @@ Each milestone ends with something that can be used or tested. Do not start the 
 
 ### 3. Property and rent: first playable version
 
-- [ ] Buy by colour set
-- [ ] Rent in both directions, with bills to approve
-- [ ] Double-payment guard: if a bill and a payment for the same visit cross, ask before taking both
-- [ ] Portfolio, building, selling and mortgages
-- [ ] Repairs, card rent and release cards
-- [ ] Raising money, bankruptcy and the winner screen
-- [ ] Save after every event, and resume a game later
+- [x] Buy by colour set
+- [x] Rent in both directions, with bills to approve
+- [x] Double-payment guard: if a bill and a payment for the same visit cross, ask before taking both
+- [x] Portfolio, building, selling and mortgages
+- [x] Repairs, card rent and release cards
+- [x] Raising money, bankruptcy and the winner screen
+- [x] Save after every event, and resume a game later
 
 **Done when** a full game is played at a real table without paper money.
 

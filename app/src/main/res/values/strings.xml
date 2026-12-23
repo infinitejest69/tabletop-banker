@@ -4,9 +4,13 @@
     <string name="intro">Host a game here, or join one on the same wifi. Players without the app can join in their browser.</string>
     <string name="host">Host a game</string>
     <string name="stop">Stop hosting</string>
-    <string name="stop_title">End this game?</string>
-    <string name="stop_help">The game is not saved yet, so everyone\'s money will be lost.</string>
+    <string name="stop_title">Stop hosting?</string>
+    <string name="stop_help">Everyone will be disconnected. The game is saved on this phone, so you can carry on later.</string>
     <string name="keep_playing">Keep playing</string>
+    <string name="saved_title">Carry on with your game?</string>
+    <string name="saved_help">A game with %1$s is saved on this phone. It is kept until a new game starts.</string>
+    <string name="carry_on">Carry on</string>
+    <string name="new_game">New game</string>
     <string name="join_game">Join a game</string>
     <string name="cancel">Cancel</string>
     <string name="leave">Leave game</string>

@@ -27,9 +27,14 @@ class Table(
     val game = Game.start(board, settings, players.map { NewPlayer(it, it.replaceFirstChar(Char::uppercase)) }, ANN, at = 0)
     val state get() = game.state
     private var commands = 0
+    private var clock = 0L
+
+    fun wait(minutes: Int) {
+        clock += minutes * 60_000L
+    }
 
     fun submit(by: PlayerId, action: Action, override: Boolean = false) =
-        game.submit(Command("c${commands++}", by, action, override), at = commands.toLong())
+        game.submit(Command("c${commands++}", by, action, override), at = ++clock)
 
     fun does(by: PlayerId, action: Action, override: Boolean = false): Entry =
         assertIs<Decision.Accepted>(submit(by, action, override), "$by: $action").entry

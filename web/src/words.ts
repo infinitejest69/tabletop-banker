@@ -1,13 +1,31 @@
-import type { Account, Ask, BankAction, Line, Reason, Request, Seat, SeatId } from "./protocol";
+import { builtText, groups, mortgageValue, payOffCost, type Property } from "./property";
+import type { Account, Ask, BankAction, Board, Line, Reason, Request, Seat, SeatId, Table } from "./protocol";
 
 /** Turns amounts and payments into the words on screen. */
 export class Words {
-  constructor(
-    private readonly currency: string,
-    private readonly seats: Seat[],
-    private readonly payday: number,
-    private readonly pot: number,
-  ) {}
+  private readonly currency: string;
+  private readonly seats: Seat[];
+  private readonly payday: number;
+  private readonly pot: number;
+  private readonly properties: Record<string, Property> = {};
+
+  constructor(board: Board | null, table: Pick<Table, "seats" | "settings" | "pot"> | null) {
+    this.currency = board ? board.currency : "";
+    this.seats = table ? table.seats : [];
+    this.payday = table ? table.settings.payday : 0;
+    this.pot = table ? table.pot : 0;
+    if (board) for (const group of groups(board)) for (const one of group.properties) this.properties[one.id] = one;
+  }
+
+  property(id: string): string {
+    const property = this.properties[id];
+    return property ? property.name : id;
+  }
+
+  private priced(id: string, price: (property: Property) => number): string {
+    const property = this.properties[id];
+    return property ? `${property.name}, ${this.money(price(property))}` : id;
+  }
 
   money(amount: number): string {
     return (amount < 0 ? "−" : "") + this.currency + Math.abs(amount).toLocaleString("en-GB");
@@ -49,6 +67,7 @@ export class Words {
   /** What a request is for, such as "Payday, £180". */
   request(ask: Ask): string {
     if (ask.type === "bank") return this.bankAction(ask.action);
+    if (ask.reason === "RENT" && ask.property) return `${this.money(ask.amount)} rent for ${this.property(ask.property)}`;
     return ask.note ? `${this.money(ask.amount)} for ${ask.note}` : this.money(ask.amount);
   }
 
@@ -65,8 +84,16 @@ export class Words {
         return `${this.money(action.amount)} from the bank${action.note ? ` for ${action.note}` : ""}`;
       case "collect-pot":
         return `The centre pot, ${this.money(this.pot)}`;
-      default:
-        return "Something from the bank";
+      case "keep-release-card":
+        return "Keep a release card";
+      case "buy":
+        return `Buy ${this.priced(action.property, (one) => one.price)}`;
+      case "set-level":
+        return `${action.level === 0 ? "Sell all buildings" : builtText(action.level)} on ${action.streets.map((id) => this.property(id)).join(", ")}`;
+      case "mortgage":
+        return `Mortgage ${this.priced(action.property, mortgageValue)}`;
+      case "pay-off-mortgage":
+        return `Pay off the mortgage on ${this.priced(action.property, payOffCost)}`;
     }
   }
 

@@ -13,17 +13,24 @@ import org.tabletopbanker.engine.Game
 import org.tabletopbanker.engine.MoneyMoved
 import org.tabletopbanker.engine.NewPlayer
 import org.tabletopbanker.engine.Settings
+import java.io.IOException
 
 /**
  * The players around one table, from the lobby to the end of the game. It decides which phone may
  * act for which player, and what each phone may see. Safe to use from any thread.
  */
 class Table(
-    val board: Board,
+    board: Board,
     /** The secret that marks the phone running the game. */
     private val hostPhone: String,
+    private val store: GameStore? = null,
+    /** Begins with the game in [store], if there is one. */
+    carryOn: Boolean = true,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
+    var board: Board = board
+        private set
+
     /** [phone] is null after the host has freed the seat. */
     private class Seat(val id: String, val name: String, var phone: String?)
 
@@ -36,13 +43,22 @@ class Table(
     private val payments = mutableListOf<Payment>()
     private val balances = mutableMapOf<Account, Long>()
     private val handled = mutableSetOf<String>()
+
+    /** Whether everything so far is in the store. */
+    private var saved = true
     private val connections = mutableMapOf<String, Int>()
     private val revision = MutableStateFlow(0)
+
+    init {
+        if (carryOn) store?.load()?.let(::restore)
+    }
 
     /** Changes whenever a phone might see something new. */
     val changes: StateFlow<Int> = revision.asStateFlow()
 
     val started: Boolean get() = synchronized(this) { game != null }
+
+    val playing: Boolean get() = synchronized(this) { game?.let { it.state.winner == null } ?: false }
 
     fun connected(phone: String) = synchronized(this) {
         connections.merge(phone, 1, Int::plus)
@@ -70,7 +86,10 @@ class Table(
         val game = game ?: return Result.Refused("The game has not started.")
         if (seats.none { it.id == body.seat && it.phone == phone }) return Result.Refused("Another phone plays for them.")
         return when (val decision = game.submit(Command(id, body.seat, body.action, body.override), clock())) {
-            is Decision.Accepted -> Result.Done.also { remember(decision.entry) }
+            is Decision.Accepted -> Result.Done.also {
+                save { it.add(decision.entry) }
+                remember(decision.entry)
+            }
             Decision.Repeated -> Result.Done
             is Decision.Refused -> Result.Refused(decision.reason)
             is Decision.Warned -> Result.Warned(decision.warnings)
@@ -100,13 +119,14 @@ class Table(
                 else -> null.also { settings = body.settings }
             }
             Body.Start -> start(isHost)
+            Body.Again -> again(isHost)
             is Body.Free -> {
                 val seat = seats.find { it.id == body.seat }
                 when {
                     !isHost -> "Only the host can do that."
                     seat == null -> "That player is not in this game."
                     seat.id == game?.state?.banker -> "The banker has to stay on the host's phone."
-                    else -> null.also { seat.phone = null }
+                    else -> null.also { seat.phone = null }.also { saveSeats() }
                 }
             }
             is Body.Claim -> {
@@ -115,7 +135,7 @@ class Table(
                     seat == null -> "That player is not in this game."
                     seat.phone == phone -> null
                     seat.phone != null -> "Another phone plays for them."
-                    else -> null.also { seat.phone = phone }
+                    else -> null.also { seat.phone = phone }.also { saveSeats() }
                 }
             }
             is Body.Play -> error("Handled by play.")
@@ -138,8 +158,46 @@ class Table(
         game = Game.start(board, settings, seats.map { NewPlayer(it.id, it.name) }, banker.id, clock()).also { game ->
             game.log.forEach(::remember)
         }
+        saved = false
+        save {}
         return null
     }
+
+    /** A full disk must not stop the game. The next change then tries to save all of it again. */
+    private fun save(change: (GameStore) -> Unit) {
+        val store = store ?: return
+        val log = game?.log ?: return
+        saved = try {
+            if (saved) change(store) else store.begin(savedSeats(), log)
+            true
+        } catch (_: IOException) {
+            false
+        }
+    }
+
+    private fun again(isHost: Boolean): String? {
+        if (!isHost) return "Only the host can start a new game."
+        if (game?.state?.winner == null) return "This game is not over yet."
+        game = null
+        payments.clear()
+        balances.clear()
+        return null
+    }
+
+    private fun restore(saved: SavedGame) {
+        val replayed = Game.replay(saved.log)
+        game = replayed
+        board = replayed.state.board
+        settings = replayed.state.settings
+        saved.seats.mapTo(seats) { Seat(it.id, it.name, if (it.host) hostPhone else it.phone) }
+        seatsMade = seats.maxOf { it.id.drop(1).toInt() }
+        replayed.log.forEach(::remember)
+    }
+
+    // The host's secret is new every time, so its seats are marked instead.
+    private fun savedSeats() = seats.map { SavedSeat(it.id, it.name, it.phone.takeIf { phone -> phone != hostPhone }, it.phone == hostPhone) }
+
+    private fun saveSeats() = save { it.add(savedSeats()) }
 
     private fun remember(entry: Entry) {
         for (moved in entry.events.filterIsInstance<MoneyMoved>()) {
@@ -176,10 +234,14 @@ class Table(
                     online = seat.phone in connections,
                     free = seat.phone == null,
                     cash = player?.cash?.takeIf { open || seat.id in mine },
+                    releaseCards = player?.releaseCards ?: 0,
                     out = player?.out ?: false,
                 )
             },
             pot = state?.pot ?: 0,
+            holdings = state?.holdings.orEmpty(),
+            housesLeft = state?.housesLeft ?: board.houses,
+            hotelsLeft = state?.hotelsLeft ?: board.hotels,
             requests = state?.requests.orEmpty().filter { request ->
                 val ask = request.ask
                 request.by in mine || when (ask) {
