@@ -17,14 +17,16 @@ export type Reason =
   | "FEE"
   | "REPAIRS"
   | "OTHER"
-  | "BANKRUPTCY";
+  | "BANKRUPTCY"
+  | "TRADE"
+  | "UNDO";
 
 export type BankAction =
   | { type: "collect-payday" }
   | { type: "collect-from-bank"; amount: number; note: string }
   | { type: "collect-pot" }
   | { type: "keep-release-card" }
-  | { type: "buy" | "mortgage" | "pay-off-mortgage"; property: string }
+  | { type: "buy" | "mortgage" | "pay-off-mortgage" | "start-auction"; property: string }
   | { type: "set-level"; streets: string[]; level: number };
 
 /** What a player pays without asking anyone. A player can only go bankrupt over one of these, or a bill. */
@@ -36,18 +38,36 @@ export type Payment =
 
 export type Debt = { type: "bill"; request: number } | { type: "payment"; payment: Payment };
 
+/** What one player puts into a trade. */
+export interface Side {
+  cash: number;
+  properties: string[];
+  releaseCards: number;
+}
+
 export type Action =
   | BankAction
   | Payment
   | { type: "charge-rent"; property: string; from: SeatId; dice: number | null; card: boolean }
   | { type: "use-release-card" }
   | { type: "go-bankrupt"; debt: Debt }
+  | { type: "bid"; property: string; amount: number }
+  | { type: "offer-trade"; to: SeatId; give: Side; get: Side; answering: number | null }
+  | { type: "undo"; entry: number }
   | { type: "ask-for-money"; from: SeatId[]; amount: number; note: string }
   | { type: "approve" | "decline" | "withdraw"; request: number };
 
 export type Ask =
   | { type: "bank"; action: BankAction }
-  | { type: "money"; from: SeatId; amount: number; reason: Reason; property: string | null; note: string };
+  | { type: "money"; from: SeatId; amount: number; reason: Reason; property: string | null; note: string }
+  | { type: "trade"; with: SeatId; give: Side; get: Side }
+  | {
+      type: "undo";
+      entry: number;
+      waitingFor: SeatId[];
+      money: { from: Account; to: Account; amount: number; reason: Reason; property: string | null; note: string }[];
+      properties: { property: string; from: SeatId | null; to: SeatId | null }[];
+    };
 
 export interface Request {
   id: number;
@@ -84,6 +104,7 @@ export interface Holding {
 
 export type Holdings = Record<string, Holding | undefined>;
 
+/** Everything that happened at once has the same entry, and is undone together. */
 export interface Line {
   id: number;
   from: Account;
@@ -93,6 +114,16 @@ export interface Line {
   property: string | null;
   note: string;
   after: number | null;
+  entry: number;
+  undo: "POSSIBLE" | "NEVER" | "DONE";
+}
+
+export interface Auction {
+  property: string;
+  /** Milliseconds left when the host sent this. */
+  left: number;
+  bid: number;
+  bidder: SeatId | null;
 }
 
 export interface Table {
@@ -108,6 +139,9 @@ export interface Table {
   requests: Request[];
   accounts: Record<SeatId, Line[]>;
   bankLog: Line[];
+  auction: Auction | null;
+  auctionQueue: string[];
+  lastAuction: { property: string; winner: SeatId | null; amount: number } | null;
   winner: SeatId | null;
 }
 

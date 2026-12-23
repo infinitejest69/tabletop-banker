@@ -24,13 +24,17 @@ import io.ktor.websocket.Frame
 import io.ktor.websocket.WebSocketSession
 import io.ktor.websocket.close
 import io.ktor.websocket.readText
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerializationException
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -44,6 +48,7 @@ class GameHost(
     private val readFile: (String) -> ByteArray?,
 ) {
     private var stopServer: (() -> Unit)? = null
+    private val clockwork = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     @Volatile
     private var port = 0
@@ -53,11 +58,18 @@ class GameHost(
         check(stopServer == null) { "The host is already running." }
         val server = embeddedServer(CIO, port = port, host = "0.0.0.0") { routes() }
         server.startSuspend(wait = false)
+        clockwork.launch {
+            while (true) {
+                table.tick()
+                delay(TICK)
+            }
+        }
         stopServer = { server.stop(gracePeriodMillis = 100, timeoutMillis = 1000) }
         return server.engine.resolvedConnectors().first().port.also { this.port = it }
     }
 
     fun stop() {
+        clockwork.cancel()
         stopServer?.invoke()
         stopServer = null
     }
@@ -139,6 +151,7 @@ class GameHost(
 
     companion object {
         const val PORT = 8080
+        private val TICK = 200.milliseconds
         private val HELLO_WAIT = 10.seconds
         private val PHONE_SECRET = 16..64
 

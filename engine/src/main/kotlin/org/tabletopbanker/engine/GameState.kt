@@ -57,7 +57,26 @@ sealed interface Ask {
         val property: String? = null,
         val note: String = "",
     ) : Ask
+
+    /** [with] answers this. */
+    @Serializable
+    @SerialName("trade")
+    data class Trade(val with: PlayerId, val give: Side, val get: Side) : Ask
+
+    /** Everyone in [waitingFor] has to agree. The rest says what would be reversed. */
+    @Serializable
+    @SerialName("undo")
+    data class ToUndo(
+        val entry: Int,
+        val waitingFor: List<PlayerId>,
+        val money: List<MoneyMoved>,
+        val properties: List<PropertyMoved>,
+    ) : Ask
 }
+
+/** The highest bid so far, on the host's clock. [bidder] is null until someone bids. */
+@Serializable
+data class Auction(val property: String, val endsAt: Long, val bid: Long = 0, val bidder: PlayerId? = null)
 
 @Serializable
 data class GameState(
@@ -72,11 +91,20 @@ data class GameState(
     val holdings: Map<String, Holding> = emptyMap(),
     val requests: List<Request> = emptyList(),
     val nextRequest: Int = 1,
+    val auction: Auction? = null,
+    /** Properties to auction next. */
+    val auctionQueue: List<String> = emptyList(),
+    val lastAuction: AuctionEnded? = null,
+    /** The numbers of the log entries that were reversed. */
+    val undone: Set<Int> = emptySet(),
     val winner: PlayerId? = null,
 ) {
     fun player(id: PlayerId): Player? = players.find { it.id == id }
 
     fun ownedBy(id: PlayerId): Map<String, Holding> = holdings.filterValues { it.owner == id }
+
+    /** What the player leading an auction has to keep, because they pay as soon as it ends. */
+    fun setAside(id: PlayerId): Long = auction?.takeIf { it.bidder == id }?.bid ?: 0
 
     val housesLeft: Int get() = board.houses - holdings.values.sumOf { if (it.level < Board.HOTEL) it.level else 0 }
 
@@ -118,7 +146,21 @@ data class GameState(
         is RequestMade -> copy(requests = requests + event.request, nextRequest = event.request.id + 1)
         is RequestClosed -> copy(requests = requests.filter { it.id != event.request })
         is PlayerOut -> copy(players = players.map { if (it.id == event.player) it.copy(out = true) else it })
-        is GameWon -> copy(winner = event.player)
+        is GameWon -> copy(winner = event.player, auction = null, auctionQueue = emptyList())
+        is UndoAgreed -> copy(
+            requests = requests.map {
+                val ask = it.ask
+                if (it.id == event.request && ask is Ask.ToUndo) it.copy(ask = ask.copy(waitingFor = ask.waitingFor - event.player)) else it
+            },
+        )
+        is Undone -> copy(undone = undone + event.entry)
+        is AuctionQueued -> copy(auctionQueue = auctionQueue + event.property)
+        is AuctionStarted -> copy(
+            auction = auction?.copy(endsAt = event.endsAt) ?: Auction(event.property, event.endsAt),
+            auctionQueue = auctionQueue - event.property,
+        )
+        is BidMade -> copy(auction = auction?.copy(endsAt = event.endsAt, bid = event.amount, bidder = event.player))
+        is AuctionEnded -> copy(auction = null, lastAuction = event)
     }
 
     private fun add(account: Account, amount: Long): GameState = when (account) {

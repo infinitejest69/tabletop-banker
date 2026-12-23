@@ -4,7 +4,16 @@ import { phoneSecret } from "./phone";
 import type { Board, Line, Seat } from "./protocol";
 import { amountIn, Words } from "./words";
 
-const seat = (id: string, name: string): Seat => ({ id, name, mine: false, online: true, free: false, cash: 0, releaseCards: 0, out: false });
+const seat = (id: string, name: string): Seat => ({
+  id,
+  name,
+  mine: false,
+  online: true,
+  free: false,
+  cash: 0,
+  releaseCards: 0,
+  out: false,
+});
 const settings = { startingCash: 1600, payday: 180, centrePot: true, automaticBank: false, privateBalances: false };
 const words = new Words(board as Board, { seats: [seat("p1", "Ann"), seat("p2", "Ben")], settings, pot: 1250 });
 const line = (some: Partial<Line>): Line => ({
@@ -16,6 +25,8 @@ const line = (some: Partial<Line>): Line => ({
   property: null,
   note: "",
   after: null,
+  entry: 1,
+  undo: "POSSIBLE",
   ...some,
 });
 
@@ -36,9 +47,17 @@ test("the bank's list names the player, and hides private amounts", () => {
 test("requests say what they are for", () => {
   expect(words.request({ type: "bank", action: { type: "collect-payday" } })).toBe("Payday, £180");
   expect(words.request({ type: "bank", action: { type: "collect-pot" } })).toBe("The centre pot, £1,250");
-  expect(words.request({ type: "bank", action: { type: "set-level", streets: ["pebble-row", "netmender-lane"], level: 5 } })).toBe(
-    "Hotel on Pebble Row, Netmender Lane",
-  );
+  expect(
+    words.request({ type: "bank", action: { type: "set-level", streets: ["pebble-row", "netmender-lane"], level: 5 } }),
+  ).toBe("Hotel on Pebble Row, Netmender Lane");
+  const trade = { type: "trade", with: "p2", give: { cash: 50, properties: ["pebble-row"], releaseCards: 1 } } as const;
+  expect(
+    words.request({
+      ...trade,
+      give: { ...trade.give, properties: ["pebble-row"] },
+      get: { cash: 0, properties: [], releaseCards: 0 },
+    }),
+  ).toBe("Pebble Row, £50 and 1 release card for nothing");
   const rent = { type: "money", from: "p1", amount: 8, reason: "RENT", property: "pebble-row", note: "" } as const;
   expect(words.request(rent)).toBe("£8 rent for Pebble Row");
 });
@@ -50,11 +69,19 @@ test("only whole amounts the bank accepts are read", () => {
 
 test("a phone keeps its secret, and the host's screen uses the one it is given", () => {
   const kept = new Map<string, string>();
-  const storage = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value) };
+  const storage = {
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => void kept.set(key, value),
+  };
   const secret = phoneSecret("", storage);
   expect(secret).toMatch(/^[0-9a-f]{32}$/);
   expect(phoneSecret("", storage)).toBe(secret);
   expect(phoneSecret("#host=abc", storage)).toBe("abc");
-  const refuses = { getItem: () => { throw new Error("blocked"); }, setItem: () => undefined };
+  const refuses = {
+    getItem: () => {
+      throw new Error("blocked");
+    },
+    setItem: () => undefined,
+  };
   expect(phoneSecret("", refuses)).toHaveLength(32);
 });

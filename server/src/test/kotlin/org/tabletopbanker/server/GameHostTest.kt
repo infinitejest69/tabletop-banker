@@ -22,8 +22,10 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.tabletopbanker.engine.Account
 import org.tabletopbanker.engine.Action
+import org.tabletopbanker.engine.Bid
 import org.tabletopbanker.engine.Board
 import org.tabletopbanker.engine.Pay
+import org.tabletopbanker.engine.StartAuction
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -32,9 +34,12 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 class GameHostTest {
+    @Volatile
+    private var now = 0L
+
     private fun hosted(test: suspend (HttpClient, Int) -> Unit) = runBlocking {
         val files = mapOf("index.html" to "<h1>Hello</h1>")
-        val table = Table(Board.bundled(), HOST)
+        val table = Table(Board.bundled(), HOST) { now }
         val host = GameHost(table, heartbeat = 50.milliseconds, findAddress = { "192.168.0.7" }) { files[it]?.toByteArray() }
         val client = HttpClient(CIO) { install(WebSockets) }
         try {
@@ -120,6 +125,44 @@ class GameHostTest {
             assertTrue(incoming.receiveCatching().isClosed)
         }
         client.phone(port, "short") { assertTrue(incoming.receiveCatching().isClosed) }
+    }
+
+    /** The target for milestone 4: bids sent at the same moment, and one winner everyone agrees on. */
+    @Test
+    fun bidsAtTheSameMomentHaveOneWinner() = hosted { client, port ->
+        val phones = listOf(HOST, GUEST, LAST)
+        phones.forEachIndexed { index, phone -> client.phone(port, phone) { does("join$index", Body.Join("Player $index")) } }
+        client.phone(port, HOST) {
+            does("go", Body.Start)
+            does("auction", Body.Play("p1", StartAuction("pebble-row")))
+        }
+        val accepted = java.util.concurrent.ConcurrentLinkedQueue<Long>()
+        coroutineScope {
+            phones.forEachIndexed { index, phone ->
+                launch {
+                    client.phone(port, phone) {
+                        for (amount in 1L..60L) {
+                            say("bid$index-$amount", Body.Play("p${index + 1}", Bid("pebble-row", amount)))
+                            if (await<Update.Reply>().result == Result.Done) accepted += amount
+                        }
+                    }
+                }
+            }
+        }
+        assertEquals(60, accepted.max())
+        assertEquals(accepted.size, accepted.toSet().size, "Two players won the same bid.")
+        now += 60_000
+        val ends = phones.map { phone ->
+            var view: Update.View? = null
+            client.phone(port, phone) { view = await<Update.View> { it.lastAuction != null } }
+            view!!
+        }
+        val end = ends.map { it.lastAuction }.toSet().single()!!
+        assertEquals(60, end.amount)
+        for (view in ends) {
+            assertEquals(end.winner, view.holdings["pebble-row"]?.owner)
+            assertEquals(view.seats.map { if (it.id == end.winner) 1540L else 1600L }, view.seats.map { it.cash })
+        }
     }
 
     /** The target for milestone 2: four players on three phones, 50 payments, and connections that drop. */

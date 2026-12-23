@@ -1,11 +1,13 @@
 package org.tabletopbanker.server
 
 import org.tabletopbanker.engine.Account
+import org.tabletopbanker.engine.Bid
 import org.tabletopbanker.engine.Board
 import org.tabletopbanker.engine.Buy
 import org.tabletopbanker.engine.Debt
 import org.tabletopbanker.engine.GoBankrupt
 import org.tabletopbanker.engine.Pay
+import org.tabletopbanker.engine.StartAuction
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.AfterTest
@@ -19,13 +21,14 @@ class GameStoreTest {
     private val folder: File = Files.createTempDirectory("saved-game").toFile()
     private val file = File(folder, "game")
     private var ids = 0
+    private var now = 0L
 
     @AfterTest
     fun tidy() {
         folder.deleteRecursively()
     }
 
-    private fun table(host: String, carryOn: Boolean = true) = Table(Board.bundled(), host, GameStore(file), carryOn) { 0 }
+    private fun table(host: String, carryOn: Boolean = true) = Table(Board.bundled(), host, GameStore(file), carryOn) { now }
 
     private fun Table.does(phone: String, body: Body) = assertEquals(Result.Done, handle(phone, Message("m${ids++}", body)))
 
@@ -46,6 +49,20 @@ class GameStoreTest {
         assertTrue(table.view(NEW_HOST).seats[0].mine, "The host's new secret gets the host's players.")
         table.does(GUEST, Body.Play("p2", Pay(listOf(Account.Pot), 10)))
         assertEquals(10, table(HOST).view(HOST).pot)
+    }
+
+    @Test
+    fun anAuctionStartsItsClockAgainAfterARestart() {
+        started().apply {
+            does(HOST, Body.Play("p1", StartAuction("north-ferry")))
+            does(GUEST, Body.Play("p2", Bid("north-ferry", 30)))
+        }
+        now += 3_600_000
+        val table = table(NEW_HOST).apply { tick() }
+        assertEquals(AuctionView("north-ferry", 20_000, 30, "p2"), table.view(GUEST).auction)
+        now += 20_000
+        table.tick()
+        assertEquals("p2", table(HOST).view(HOST).holdings["north-ferry"]?.owner)
     }
 
     @Test

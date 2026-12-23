@@ -33,6 +33,13 @@ class Table(
         clock += minutes * 60_000L
     }
 
+    fun waitSeconds(seconds: Int) {
+        clock += seconds * 1000L
+    }
+
+    /** What the host does by itself as time passes. */
+    fun settle(): Entry? = game.settle(clock)
+
     fun submit(by: PlayerId, action: Action, override: Boolean = false) =
         game.submit(Command("c${commands++}", by, action, override), at = ++clock)
 

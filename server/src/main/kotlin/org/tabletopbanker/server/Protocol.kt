@@ -5,6 +5,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.tabletopbanker.engine.Account
 import org.tabletopbanker.engine.Action
+import org.tabletopbanker.engine.AuctionEnded
 import org.tabletopbanker.engine.Board
 import org.tabletopbanker.engine.Holding
 import org.tabletopbanker.engine.Reason
@@ -104,9 +105,17 @@ sealed interface Update {
         val accounts: Map<String, List<Line>>,
         /** The latest payments with the bank and the centre pot, newest first. */
         val bankLog: List<Line>,
+        val auction: AuctionView?,
+        /** Properties to auction next. */
+        val auctionQueue: List<String>,
+        val lastAuction: AuctionEnded?,
         val winner: String?,
     ) : Update
 }
+
+/** Phones have their own clocks, so this says how long is [left] in milliseconds. */
+@Serializable
+data class AuctionView(val property: String, val left: Long, val bid: Long, val bidder: String?)
 
 @Serializable
 data class SeatView(
@@ -123,7 +132,11 @@ data class SeatView(
     val out: Boolean,
 )
 
-/** One payment. [amount] is null when it is private. [after] is the balance it left, in a player's own list. */
+/**
+ * One payment, or one property or release card that changed hands, with an [amount] of 0. The amount is
+ * null when it is private. [after] is the balance it left, in a player's own list. Everything that
+ * happened at once has the same [entry], and is undone together.
+ */
 @Serializable
 data class Line(
     val id: Int,
@@ -133,8 +146,13 @@ data class Line(
     val reason: Reason,
     val property: String?,
     val note: String,
+    val entry: Int,
+    val undo: UndoState,
     val after: Long? = null,
 )
+
+@Serializable
+enum class UndoState { POSSIBLE, NEVER, DONE }
 
 @Serializable
 sealed interface Result {

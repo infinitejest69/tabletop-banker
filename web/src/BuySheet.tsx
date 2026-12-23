@@ -18,8 +18,14 @@ export function BuySheet({ table, all, words, me, act, close }: Props) {
   const [picked, setPicked] = useState<Group>(all[0]!);
   const asked = (id: string) =>
     table.requests.some(
-      ({ by, ask }) => by === me.id && ask.type === "bank" && ask.action.type === "buy" && ask.action.property === id,
+      ({ by, ask }) =>
+        by === me.id &&
+        ask.type === "bank" &&
+        (ask.action.type === "buy" || ask.action.type === "start-auction") &&
+        ask.action.property === id,
     );
+  const inAuction = (id: string) =>
+    (table.auction !== null && table.auction.property === id) || table.auctionQueue.indexOf(id) >= 0;
   return (
     <Sheet title="Buy property" close={close}>
       <SetPicker all={all} picked={picked} pick={setPicked} />
@@ -37,18 +43,26 @@ export function BuySheet({ table, all, words, me, act, close }: Props) {
                   : words.money(property.price)}
               </span>
               {!holding && (
-                <button
-                  type="button"
-                  class="small main"
-                  aria-label={`Buy ${property.name}`}
-                  disabled={asked(property.id)}
-                  onClick={() => {
-                    act({ type: "buy", property: property.id });
-                    close();
-                  }}
-                >
-                  {asked(property.id) ? "Asked" : "Buy"}
-                </button>
+                <span class="row">
+                  {inAuction(property.id) || asked(property.id) ? (
+                    <span>{asked(property.id) ? "Asked" : "In auction"}</span>
+                  ) : (
+                    (["start-auction", "buy"] as const).map((type) => (
+                      <button
+                        key={type}
+                        type="button"
+                        class={type === "buy" ? "small main" : "small"}
+                        aria-label={`${type === "buy" ? "Buy" : "Auction"} ${property.name}`}
+                        onClick={() => {
+                          act({ type, property: property.id });
+                          close();
+                        }}
+                      >
+                        {type === "buy" ? "Buy" : "Auction"}
+                      </button>
+                    ))
+                  )}
+                </span>
               )}
             </li>
           );

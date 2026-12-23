@@ -1,10 +1,13 @@
 import { useRef, useState } from "preact/hooks";
+import { AuctionPanel, AuctionResult } from "./Auction";
 import { BuySheet } from "./BuySheet";
 import { PaySheet, type Direction } from "./PaySheet";
 import { Portfolio } from "./Portfolio";
 import type { Group } from "./property";
 import { Rent } from "./Rent";
 import type { Action, Board, Body, Line, Request, Seat, SeatId, Table } from "./protocol";
+import { Sheet } from "./Sheet";
+import { NEW_TRADE, TradeSheet } from "./TradeSheet";
 import type { Words } from "./words";
 
 interface Props {
@@ -13,6 +16,7 @@ interface Props {
   all: Group[];
   words: Words;
   waiting: boolean;
+  bidProblem: string | null;
   send: (body: Body) => void;
 }
 
@@ -26,8 +30,8 @@ export function Play(props: Props) {
 
   const act = (seat: SeatId, action: Action) => send({ type: "play", seat, action });
   const toAnswer = table.requests.filter((request) => {
-    const answerer = words.answers(request, table.banker);
-    return mine.some((seat) => seat.id === answerer);
+    const answerers = words.answerers(request, table.banker);
+    return mine.some((seat) => answerers.indexOf(seat.id) >= 0);
   });
   const forBank = toAnswer.filter((request) => request.ask.type === "bank");
 
@@ -56,8 +60,22 @@ export function Play(props: Props) {
           )}
         </button>
       </nav>
+      <div class="notices">
+        <AuctionResult table={table} words={words} />
+        {table.auction && (
+          <AuctionPanel
+            key={table.auction.property}
+            table={table}
+            all={props.all}
+            words={words}
+            me={me && !me.out ? me : undefined}
+            problem={props.bidProblem}
+            act={(action) => act(me!.id, action)}
+          />
+        )}
+      </div>
       {tab === "bank" ? (
-        <Bank {...props} act={act} forBank={forBank} />
+        <Bank {...props} act={act} forBank={forBank} toAnswer={toAnswer} />
       ) : me ? (
         <Game {...props} me={me} mine={mine} pick={setPlaying} act={act} toAnswer={toAnswer} />
       ) : (
@@ -81,6 +99,7 @@ function Game(props: Props & { me: Seat; mine: Seat[]; pick: (seat: SeatId) => v
   const [page, setPage] = useState<Page>("account");
   const [buying, setBuying] = useState(false);
   const [sheet, setSheet] = useState<{ direction: Direction; pot?: boolean } | null>(null);
+  const [trading, setTrading] = useState(false);
   const once = useOnce();
   const asked = table.requests.filter((request) => request.by === me.id);
   const asksFor = (type: string) => asked.some(({ ask }) => ask.type === "bank" && ask.action.type === type);
@@ -97,8 +116,11 @@ function Game(props: Props & { me: Seat; mine: Seat[]; pick: (seat: SeatId) => v
               {mine.map((seat) => (
                 <button key={seat.id} type="button" aria-pressed={seat.id === me.id} onClick={() => pick(seat.id)}>
                   {seat.name}
-                  {toAnswer.some(({ ask }) => ask.type === "money" && ask.from === seat.id) && (
-                    <span class="badge" aria-label=", has a bill">
+                  {toAnswer.some(
+                    (request) =>
+                      request.ask.type !== "bank" && words.answerers(request, table.banker).indexOf(seat.id) >= 0,
+                  ) && (
+                    <span class="badge" aria-label=", has something to answer">
                       !
                     </span>
                   )}
@@ -120,7 +142,7 @@ function Game(props: Props & { me: Seat; mine: Seat[]; pick: (seat: SeatId) => v
         </div>
       </header>
       <div class="notices">
-        <Answers requests={toAnswer} table={table} words={words} act={act} />
+        <Answers requests={toAnswer} table={table} all={all} words={words} act={act} />
         {table.winner && table.host && (
           <button type="button" class="main wide" onClick={() => send({ type: "again" })}>
             New game with the same players
@@ -171,6 +193,9 @@ function Game(props: Props & { me: Seat; mine: Seat[]; pick: (seat: SeatId) => v
               <button type="button" onClick={() => setSheet({ direction: "collect" })}>
                 Collect
               </button>
+              <button type="button" onClick={() => setTrading(true)}>
+                Trade
+              </button>
               {table.settings.centrePot && (
                 <button
                   type="button"
@@ -190,7 +215,7 @@ function Game(props: Props & { me: Seat; mine: Seat[]; pick: (seat: SeatId) => v
                 {asked.map((request) => (
                   <li key={request.id}>
                     <span>
-                      <strong>{words.name(words.answers(request, table.banker))}</strong>
+                      <strong>{words.names(words.answerers(request, table.banker).map((id) => words.name(id)))}</strong>
                       <br />
                       {words.request(request.ask)}
                     </span>
@@ -211,7 +236,13 @@ function Game(props: Props & { me: Seat; mine: Seat[]; pick: (seat: SeatId) => v
             <h2>Payments</h2>
             <ul class="list">
               {lines.map((line) => (
-                <OwnLine key={line.id} line={line} seat={me.id} words={words} />
+                <Entry
+                  key={line.id}
+                  line={line}
+                  undo={playing ? does : null}
+                  {...words.own(line, me.id)}
+                  words={words}
+                />
               ))}
             </ul>
           </section>
@@ -226,6 +257,17 @@ function Game(props: Props & { me: Seat; mine: Seat[]; pick: (seat: SeatId) => v
           start={sheet}
           act={(action) => act(me.id, action)}
           close={() => setSheet(null)}
+        />
+      )}
+      {trading && (
+        <TradeSheet
+          table={table}
+          all={all}
+          words={words}
+          me={me}
+          start={NEW_TRADE}
+          act={does}
+          close={() => setTrading(false)}
         />
       )}
       {buying && <BuySheet table={table} all={all} words={words} me={me} act={does} close={() => setBuying(false)} />}
@@ -248,64 +290,133 @@ function Game(props: Props & { me: Seat; mine: Seat[]; pick: (seat: SeatId) => v
   );
 }
 
-function OwnLine({ line, seat, words }: { line: Line; seat: SeatId; words: Words }) {
-  const { title, detail, amount, incoming } = words.own(line, seat);
-  return (
-    <li>
+interface EntryProps {
+  line: Line;
+  title: string;
+  detail: string;
+  amount: string;
+  incoming?: boolean;
+  words: Words;
+  /** Null when nobody on this phone can undo it. */
+  undo: ((action: Action) => void) | null;
+}
+
+/** A line in a list of payments. It opens to offer an undo. */
+function Entry({ line, title, detail, amount, incoming, words, undo }: EntryProps) {
+  const [open, setOpen] = useState(false);
+  const content = (
+    <>
       <span>
         <strong>{title}</strong>
         {detail && <br />}
         {detail}
       </span>
       <span class="figures">
-        <strong class={incoming ? "in" : ""}>{amount}</strong>
+        <strong class={line.undo === "DONE" ? "undone" : incoming ? "in" : ""}>{amount}</strong>
         <br />
-        {line.after !== null && words.money(line.after)}
+        {line.undo === "DONE" ? "Undone" : line.after !== null && words.money(line.after)}
       </span>
+    </>
+  );
+  if (!undo || line.undo !== "POSSIBLE") return <li>{content}</li>;
+  return (
+    <li class="opens">
+      <button type="button" class="split" onClick={() => setOpen(true)}>
+        {content}
+      </button>
+      {open && (
+        <Sheet title={title} close={() => setOpen(false)}>
+          <p>
+            {detail}
+            {amount && `, ${amount}`}
+          </p>
+          <p>
+            Undoing this puts back everything that happened with it. Everyone it affects has to agree, including the
+            banker if the bank was involved.
+          </p>
+          <button
+            type="button"
+            class="main wide"
+            onClick={() => {
+              undo({ type: "undo", entry: line.entry });
+              setOpen(false);
+            }}
+          >
+            Undo
+          </button>
+        </Sheet>
+      )}
     </li>
   );
 }
 
+const YES = { bank: "Approve", money: "Pay", trade: "Accept", undo: "Agree" };
+
 /** Requests someone on this phone has to answer, whichever player is showing. */
-function Answers({ requests, table, words, act }: { requests: Request[]; table: Table; words: Words; act: Act }) {
+function Answers(props: { requests: Request[]; table: Table; all: Group[]; words: Words; act: Act }) {
+  const { requests, table, all, words, act } = props;
   const once = useOnce();
+  const [countering, setCountering] = useState<Request | null>(null);
+  const mine = table.seats.filter((seat) => seat.mine);
   if (requests.length === 0) return null;
   return (
-    <ul class="answers" aria-live="polite" aria-label="To answer">
-      {requests.map((request) => {
-        const answerer = words.answers(request, table.banker)!;
-        const bank = request.ask.type === "bank";
-        const answer = (type: "approve" | "decline") => once(() => act(answerer, { type, request: request.id }));
-        return (
-          <li key={request.id} class={bank ? "bank" : ""}>
-            <p>
-              <strong>
-                {bank
-                  ? `${words.name(request.by)} asks the bank`
-                  : `${words.name(request.by)} asks ${words.name(answerer)}`}
-              </strong>
-              <br />
-              {words.request(request.ask)}
-            </p>
-            {request.warnings.map((warning) => (
-              <p key={warning}>{warning}</p>
-            ))}
-            <div class="row">
-              <button type="button" onClick={() => answer("decline")}>
-                Decline
-              </button>
-              <button type="button" class="yes" onClick={() => answer("approve")}>
-                {bank ? "Approve" : "Pay"}
-              </button>
-            </div>
-          </li>
-        );
-      })}
-    </ul>
+    <>
+      <ul class="answers" aria-live="polite" aria-label="To answer">
+        {requests.map((request) => {
+          const { ask, by } = request;
+          const answerers = words.answerers(request, table.banker);
+          const answerer = mine.filter((seat) => answerers.indexOf(seat.id) >= 0)[0]!;
+          const answer = (type: "approve" | "decline") => once(() => act(answerer.id, { type, request: request.id }));
+          return (
+            <li key={request.id} class={ask.type === "bank" ? "bank" : ""}>
+              <p>
+                <strong>
+                  {ask.type === "trade"
+                    ? `${words.name(by)} offers ${answerer.name} a trade`
+                    : `${words.name(by)} asks ${ask.type === "bank" ? "the bank" : answerer.name}`}
+                </strong>
+                <br />
+                {ask.type === "trade" ? `You get ${words.side(ask.give)}` : words.request(ask)}
+                {ask.type === "trade" && <br />}
+                {ask.type === "trade" && `You give ${words.side(ask.get)}`}
+              </p>
+              {request.warnings.map((warning) => (
+                <p key={warning}>{warning}</p>
+              ))}
+              <div class="row">
+                <button type="button" onClick={() => answer("decline")}>
+                  Decline
+                </button>
+                {ask.type === "trade" && (
+                  <button type="button" onClick={() => setCountering(request)}>
+                    Counter
+                  </button>
+                )}
+                <button type="button" class="yes" onClick={() => answer("approve")}>
+                  {YES[ask.type]}
+                </button>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      {countering && countering.ask.type === "trade" && (
+        <TradeSheet
+          table={table}
+          all={all}
+          words={words}
+          me={table.seats.filter((seat) => countering.ask.type === "trade" && seat.id === countering.ask.with)[0]!}
+          start={{ to: countering.by, give: countering.ask.get, get: countering.ask.give, answering: countering.id }}
+          act={(action) => countering.ask.type === "trade" && act(countering.ask.with, action)}
+          close={() => setCountering(null)}
+        />
+      )}
+    </>
   );
 }
 
-function Bank({ table, words, act, forBank, send }: Props & { act: Act; forBank: Request[] }) {
+function Bank(props: Props & { act: Act; forBank: Request[]; toAnswer: Request[] }) {
+  const { table, all, words, act, forBank, toAnswer, send } = props;
   const runsBank = table.seats.some((seat) => seat.mine && seat.id === table.banker);
   const watching = runsBank ? [] : table.requests.filter((request) => request.ask.type === "bank");
   return (
@@ -321,7 +432,7 @@ function Bank({ table, words, act, forBank, send }: Props & { act: Act; forBank:
         )}
       </header>
 
-      <Answers requests={forBank} table={table} words={words} act={act} />
+      <Answers requests={toAnswer} table={table} all={all} words={words} act={act} />
       {watching.length > 0 && (
         <section>
           <h2>Waiting for {words.name(table.banker)}</h2>
@@ -371,19 +482,15 @@ function Bank({ table, words, act, forBank, send }: Props & { act: Act; forBank:
       <section>
         <h2>Bank payments</h2>
         <ul class="list">
-          {table.bankLog.map((line) => {
-            const { title, detail, amount } = words.bank(line);
-            return (
-              <li key={line.id}>
-                <span>
-                  <strong>{title}</strong>
-                  <br />
-                  {detail}
-                </span>
-                <strong class="figures">{amount}</strong>
-              </li>
-            );
-          })}
+          {table.bankLog.map((line) => (
+            <Entry
+              key={line.id}
+              line={line}
+              undo={runsBank && !table.winner ? (action) => act(table.banker!, action) : null}
+              {...words.bank(line)}
+              words={words}
+            />
+          ))}
         </ul>
       </section>
     </main>

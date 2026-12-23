@@ -68,8 +68,15 @@ class BankruptcyTest {
         assertEquals(emptyMap(), table.state.holdings)
         assertEquals(0, table.state.pot)
         assertEquals(0, table.state.player(BEN)!!.releaseCards)
-        table.gets(CAT, Buy(PEBBLE))
-        assertEquals(Holding(CAT), table.state.holdings[PEBBLE])
+
+        // Everything Ben had is auctioned, one at a time.
+        assertEquals(PEBBLE, table.state.auction!!.property)
+        assertEquals(listOf(NETMENDER, FERRY), table.state.auctionQueue)
+        table.refused(CAT, Buy(FERRY), "North Ferry is waiting to be auctioned.")
+        table.does(CAT, Bid(PEBBLE, 5))
+        repeat(3) { table.waitSeconds(20).also { table.settle() } }
+        assertNull(table.state.auction)
+        assertEquals(mapOf(PEBBLE to Holding(CAT)), table.state.holdings)
     }
 
     @Test

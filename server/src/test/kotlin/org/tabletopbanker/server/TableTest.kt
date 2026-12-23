@@ -6,7 +6,11 @@ import org.tabletopbanker.engine.AskForMoney
 import org.tabletopbanker.engine.Board
 import org.tabletopbanker.engine.CollectFromBank
 import org.tabletopbanker.engine.CollectPayday
+import org.tabletopbanker.engine.OfferTrade
 import org.tabletopbanker.engine.Pay
+import org.tabletopbanker.engine.Reason
+import org.tabletopbanker.engine.Side
+import org.tabletopbanker.engine.Undo
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -123,6 +127,27 @@ class TableTest {
         assertEquals(777, banker.bankLog.first().amount)
         assertEquals(2, banker.requests.size)
         assertNull(banker.seats[1].cash)
+    }
+
+    @Test
+    fun onlyTheTwoPlayersSeeATradeAndItCanBeUndone() {
+        fourPlayers()
+        does(HOST, Body.Start)
+        val offer = OfferTrade("p2", Side(cash = 50), Side())
+        does(HOST, Body.Play("p1", offer))
+        val seen = listOf(HOST, SHARED, OTHER).map { table.view(it).requests.size }
+        assertEquals(listOf(1, 1, 0), seen)
+        val trade = table.view(SHARED).requests.single().id
+        does(SHARED, Body.Play("p2", Approve(trade)))
+        val line = table.view(HOST).accounts.getValue("p1").first()
+        assertEquals(Reason.TRADE to UndoState.POSSIBLE, line.reason to line.undo)
+
+        does(HOST, Body.Play("p1", Undo(line.entry)))
+        does(SHARED, Body.Play("p2", Approve(table.view(SHARED).requests.single().id)))
+        val (back, traded) = table.view(HOST).accounts.getValue("p1")
+        assertEquals(Reason.UNDO to UndoState.NEVER, back.reason to back.undo)
+        assertEquals(UndoState.DONE, traded.undo)
+        assertEquals(1600L, back.after)
     }
 
     @Test

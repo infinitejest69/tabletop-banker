@@ -14,6 +14,9 @@ class RandomGamesTest {
     private var finished = 0
     private var bankruptcies = 0
     private var refusals = 0
+    private var auctionsWon = 0
+    private var trades = 0
+    private var undone = 0
 
     @Test
     fun moneyAlwaysBalances() {
@@ -30,8 +33,11 @@ class RandomGamesTest {
             CollectPayday::class, CollectFromBank::class, CollectPot::class, KeepReleaseCard::class, Buy::class, SetLevel::class,
             Mortgage::class, PayOffMortgage::class, Pay::class, PayFee::class, PayRepairs::class, PayRent::class, ChargeRent::class,
             AskForMoney::class, UseReleaseCard::class, Approve::class, Decline::class, Withdraw::class, GoBankrupt::class,
+            StartAuction::class, Bid::class, OfferTrade::class, Undo::class,
         )
         for (action in all) assertTrue(accepted.getOrDefault(action, 0) >= 100, "${action.simpleName}: ${accepted[action]}")
+        println("$auctionsWon auctions won, $trades trades for cash, $undone undone")
+        assertTrue(minOf(auctionsWon, trades, undone) >= 100, "Too few to test.")
         assertTrue(finished >= 100, "Only $finished games finished.")
     }
 
@@ -41,13 +47,21 @@ class RandomGamesTest {
         val board = testBoard.copy(houses = random.nextInt(5, 31), hotels = random.nextInt(1, 11))
         val game = Game.start(board, settings, ids.map { NewPlayer(it, it) }, ANN, at = 0)
         repeat(COMMANDS) { turn ->
+            val clock = turn * 2500L
+            val auctioned = game.state
+            game.settle(clock)?.let {
+                checkBooks(auctioned, game.state, it)
+                if (game.state.lastAuction?.winner != null) auctionsWon++
+            }
             val before = game.state
             val by = ids.random(random)
-            val command = Command("t$turn", by, action(random, before, ids, by), override = random.nextInt(3) > 0)
-            when (val decision = game.submit(command, turn.toLong())) {
+            val command = Command("t$turn", by, action(random, before, ids, by, game.log.size), override = random.nextInt(3) > 0)
+            when (val decision = game.submit(command, clock)) {
                 is Decision.Accepted -> {
                     accepted.merge(command.action::class, 1, Int::plus)
                     if (command.action is GoBankrupt) bankruptcies++
+                    if (decision.entry.events.any { it is Undone }) undone++
+                    if (decision.entry.events.any { it is MoneyMoved && it.reason == Reason.TRADE }) trades++
                     checkBooks(before, game.state, decision.entry)
                 }
                 else -> {
@@ -88,13 +102,21 @@ class RandomGamesTest {
         assertEquals(state.requests.size, state.requests.map { it.id }.toSet().size)
         for (request in state.requests) {
             assertTrue(state.player(request.by)?.out == false)
-            (request.ask as? Ask.OfPlayer)?.let { assertTrue(state.player(it.from)?.out == false) }
+            when (val ask = request.ask) {
+                is Ask.OfBank -> Unit
+                is Ask.OfPlayer -> assertTrue(state.player(ask.from)?.out == false)
+                is Ask.Trade -> assertTrue(state.player(ask.with)?.out == false)
+                is Ask.ToUndo -> assertTrue(ask.waitingFor.isNotEmpty() && ask.waitingFor.all { state.player(it)?.out == false || it == state.banker })
+            }
         }
+        for (player in state.players) assertTrue(player.cash >= state.setAside(player.id), "$player cannot pay their bid.")
+        val forSale = state.auctionQueue + listOfNotNull(state.auction?.property)
+        assertTrue(forSale.none { it in state.holdings } && forSale.toSet().size == forSale.size, "$forSale")
         val left = state.players.filter { !it.out }
         assertEquals(if (left.size == 1) left.single().id else null, state.winner)
     }
 
-    private fun action(random: Random, state: GameState, ids: List<PlayerId>, by: PlayerId): Action {
+    private fun action(random: Random, state: GameState, ids: List<PlayerId>, by: PlayerId, entries: Int): Action {
         val property = if (random.nextInt(4) > 0) state.holdings.keys.randomOrNull(random) ?: properties.random(random) else properties.random(random)
         val someone = ids.random(random)
         val amount = random.nextLong(-5, 400)
@@ -106,6 +128,8 @@ class RandomGamesTest {
                 when (val ask = it.ask) {
                     is Ask.OfBank -> by == state.banker
                     is Ask.OfPlayer -> ask.from == by
+                    is Ask.Trade -> ask.with == by
+                    is Ask.ToUndo -> by in ask.waitingFor
                 }
             }.randomOrNull(random) ?: state.requests.randomOrNull(random)
             )?.id ?: 1
@@ -115,7 +139,17 @@ class RandomGamesTest {
             PayRepairs(random.nextLong(0, 60), random.nextLong(0, 200)),
             PayRent(property, dice, card),
         )
-        return when (random.nextInt(24)) {
+        fun side(owner: PlayerId) = Side(
+            if (random.nextInt(3) == 0) maxOf(0, amount) else 0,
+            state.ownedBy(owner).keys.shuffled(random).take(random.nextInt(0, 3)),
+            if (random.nextInt(6) == 0) 1 else 0,
+        )
+        return when (random.nextInt(32)) {
+            24 -> StartAuction(properties.random(random))
+            25, 26 -> state.auction?.let { Bid(it.property, it.bid + amount / 4) } ?: Bid(property, amount)
+            27, 28 -> OfferTrade(someone, side(by), side(someone), request.takeIf { random.nextInt(4) == 0 })
+            // Mostly something recent, which nothing else depends on yet.
+            29, 30, 31 -> Undo(maxOf(0, entries - random.nextInt(1, 6)))
             0 -> CollectPayday
             1 -> CollectFromBank(amount)
             2 -> CollectPot

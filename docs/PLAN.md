@@ -92,7 +92,7 @@ Pin exact versions in milestone 0. Test Ktor CIO on a real phone in that milesto
 | Rent bill, or a request for money | The player paying |
 | Trade | The other player |
 | Rent you pay yourself, taxes, gifts | Nobody |
-| Undo | Every player whose money or property would change |
+| Undo | Every player whose money or property would change, and the banker if the bank or centre pot was involved |
 
 The banker's own requests go straight through and appear in the shared log. A game can also use an automatic bank, where requests are approved at once and everyone is notified.
 
@@ -118,6 +118,14 @@ The banker's own requests go straight through and appear in the shared log. A ga
 - Quick bids of 1, 5, 10, 20, 50, 100 and 500, plus a typed amount.
 - The host's clock decides. Nobody can bid more than they have.
 - The winner pays at once. With no bids, the bank keeps the property.
+- The highest bid is set aside, so its bidder cannot spend that money until the auction ends.
+- If the host restarts, a running auction gets a fresh 20 seconds.
+
+### Undo
+
+- An undo puts back everything that happened at the same time, such as both sides of a trade.
+- It is refused if something later depends on it: the money is spent, or the property has been sold, built on or mortgaged.
+- Bankruptcy cannot be undone.
 
 ### Bankruptcy
 
@@ -173,9 +181,9 @@ Each milestone ends with something that can be used or tested. Do not start the 
 
 ### 4. Auctions, trades and undo
 
-- [ ] Live auctions, including the queue after a bankruptcy
-- [ ] Trades with counter-offers
-- [ ] Undo with consent, refused when later events depend on the one being undone
+- [x] Live auctions, including the queue after a bankruptcy
+- [x] Trades with counter-offers
+- [x] Undo with consent, refused when later events depend on the one being undone
 
 **Done when** bids placed at the same moment on different phones always produce one agreed winner.
 
