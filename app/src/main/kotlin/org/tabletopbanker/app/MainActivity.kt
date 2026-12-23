@@ -4,9 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
-import android.net.ConnectivityManager
-import android.net.LinkProperties
-import android.net.Network
+import android.content.res.ColorStateList
 import android.os.Build
 import android.os.Bundle
 import android.text.InputType
@@ -22,17 +20,13 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.tabletopbanker.server.LocalAddress
-import kotlin.time.Duration.Companion.seconds
 
 /** Hosts a game, or joins one on the same wifi. The game itself is the web client in a WebView. */
 class MainActivity : Activity() {
@@ -44,15 +38,8 @@ class MainActivity : Activity() {
 
     private var scope: CoroutineScope? = null
     private var search: Job? = null
-    private val address = MutableStateFlow<String?>(null)
     private val guest = MutableStateFlow<Guest>(Guest.Out)
     private var shownPage: String? = null
-    private var shownCode: String? = null
-
-    private val networkChanges = object : ConnectivityManager.NetworkCallback() {
-        override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) = findAddress()
-        override fun onLost(network: Network) = findAddress()
-    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -61,7 +48,7 @@ class MainActivity : Activity() {
         findViewById<View>(R.id.share).setOnClickListener { showInstallCode() }
         findViewById<View>(R.id.host).setOnClickListener {
             when (HostService.state.value) {
-                is HostService.State.Running -> HostService.stop(this)
+                is HostService.State.Running -> stopHosting()
                 HostService.State.Starting -> Unit
                 else -> host()
             }
@@ -71,6 +58,8 @@ class MainActivity : Activity() {
         }
         findViewById<WebView>(R.id.game).apply {
             settings.javaScriptEnabled = true
+            // Where the page keeps the secret that gets a player their seat back.
+            settings.domStorageEnabled = true
             webViewClient = object : WebViewClient() {
                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                     // Once the page has loaded, it reconnects by itself.
@@ -82,22 +71,13 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
-        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networkChanges)
         scope = MainScope().apply {
-            launch { combine(HostService.state, address, guest, ::Triple).collect { (host, address, guest) -> show(host, address, guest) } }
-            launch {
-                // Turning on this phone's own hotspot does not trigger a network callback.
-                while (true) {
-                    findAddress()
-                    delay(3.seconds)
-                }
-            }
+            launch { combine(HostService.state, guest, ::Pair).collect { (host, guest) -> show(host, guest) } }
         }
         (guest.value as? Guest.Searching)?.let { searchForGames(it.problem) }
     }
 
     override fun onStop() {
-        getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkChanges)
         scope?.cancel()
         scope = null
         super.onStop()
@@ -130,23 +110,33 @@ class MainActivity : Activity() {
         guest.value = Guest.Out
     }
 
-    private fun findAddress() {
-        scope?.launch { address.value = withContext(Dispatchers.IO) { LocalAddress.find() } }
+    private fun stopHosting() {
+        if (!HostService.playing()) return HostService.stop(this)
+        AlertDialog.Builder(this)
+            .setTitle(R.string.stop_title)
+            .setMessage(R.string.stop_help)
+            .setNegativeButton(R.string.keep_playing, null)
+            .setPositiveButton(R.string.stop) { _, _ -> HostService.stop(this) }
+            .show()
     }
 
-    private fun show(host: HostService.State, address: String?, guest: Guest) {
-        val port = (host as? HostService.State.Running)?.port
-        val busy = port != null || host == HostService.State.Starting
-        val code = if (port != null && address != null) "http://$address:$port" else null
-        val page = if (port != null) "http://127.0.0.1:$port/" else (guest as? Guest.Joined)?.url
+    private fun show(host: HostService.State, guest: Guest) {
+        val hosted = (host as? HostService.State.Running)?.page
+        val busy = hosted != null || host == HostService.State.Starting
+        val page = hosted ?: (guest as? Guest.Joined)?.url
 
-        findViewById<TextView>(R.id.message).setText(message(host, code, guest))
-        showCode(code)
+        // The game needs the room, so only the button to leave it stays.
+        findViewById<View>(R.id.title).visibility = visibleIf(page == null)
+        findViewById<TextView>(R.id.message).apply {
+            visibility = visibleIf(page == null)
+            if (page == null) setText(message(host, guest))
+        }
         showGames(guest)
 
         findViewById<Button>(R.id.host).apply {
-            setText(if (port == null) R.string.host else R.string.stop)
+            setText(if (hosted == null) R.string.host else R.string.stop)
             visibility = visibleIf(guest == Guest.Out)
+            standOut(page == null)
         }
         findViewById<Button>(R.id.join).apply {
             setText(
@@ -157,8 +147,9 @@ class MainActivity : Activity() {
                 },
             )
             visibility = visibleIf(!busy)
+            standOut(page == null)
         }
-        findViewById<View>(R.id.share).visibility = visibleIf(guest == Guest.Out)
+        findViewById<View>(R.id.share).visibility = visibleIf(page == null && guest == Guest.Out)
 
         val game = findViewById<WebView>(R.id.game)
         game.visibility = visibleIf(page != null)
@@ -166,31 +157,25 @@ class MainActivity : Activity() {
         shownPage = page
     }
 
-    private fun message(host: HostService.State, code: String?, guest: Guest): Int = when (guest) {
-        is Guest.Joined -> R.string.joined
+    /** During a game, the button that ends it is small and plain, so nobody taps it by accident. */
+    private fun Button.standOut(yes: Boolean) {
+        backgroundTintList = ColorStateList.valueOf(getColor(if (yes) R.color.blue else android.R.color.white))
+        setTextColor(getColor(if (yes) android.R.color.white else R.color.ink))
+        val width = if (yes) 0 else ViewGroup.LayoutParams.WRAP_CONTENT
+        layoutParams = LinearLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT, if (yes) 1f else 0f)
+    }
+
+    private fun message(host: HostService.State, guest: Guest): Int = when (guest) {
         is Guest.Searching -> when {
             guest.problem != null -> guest.problem
             guest.games.isEmpty() -> R.string.searching
             else -> R.string.pick
         }
-        Guest.Out -> when (host) {
-            HostService.State.Off -> R.string.intro
+        else -> when (host) {
             HostService.State.Starting -> R.string.starting
             HostService.State.Failed -> R.string.failed
-            is HostService.State.Running -> if (code == null) R.string.no_wifi else R.string.join
+            else -> R.string.intro
         }
-    }
-
-    private fun showCode(url: String?) {
-        val code = findViewById<ImageView>(R.id.code)
-        val typed = findViewById<TextView>(R.id.address)
-        code.visibility = visibleIf(url != null)
-        typed.visibility = code.visibility
-        if (url != null && url != shownCode) {
-            code.setImageBitmap(qrCode(url, code.layoutParams.width))
-            typed.text = url.removePrefix("http://")
-        }
-        shownCode = url
     }
 
     private fun showGames(guest: Guest) {

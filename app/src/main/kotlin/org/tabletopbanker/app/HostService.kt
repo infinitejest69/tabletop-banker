@@ -22,8 +22,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.tabletopbanker.engine.Board
 import org.tabletopbanker.server.GameHost
+import org.tabletopbanker.server.Table
 import java.io.IOException
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 /** Keeps the game running while the host's screen is off. */
@@ -31,7 +34,8 @@ class HostService : Service() {
     sealed interface State {
         data object Off : State
         data object Starting : State
-        data class Running(val port: Int) : State
+        /** [page] is the host's own screen. It carries the secret that marks this phone as the host. */
+        data class Running(val page: String) : State
         data object Failed : State
     }
 
@@ -51,6 +55,7 @@ class HostService : Service() {
 
     override fun onDestroy() {
         scope.cancel()
+        playing = { false }
         awake?.release()
         announcement?.close()
         val stopping = host
@@ -62,7 +67,9 @@ class HostService : Service() {
     }
 
     private fun startHost() {
-        val host = GameHost(readFile = ::readWebClient).also { host = it }
+        val secret = UUID.randomUUID().toString()
+        val table = Table(Board.bundled(), secret)
+        val host = GameHost(table, readFile = ::readWebClient).also { host = it }
         awake = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "tabletopbanker:host")
             .apply { acquire(TimeUnit.HOURS.toMillis(LONGEST_GAME_HOURS)) }
@@ -71,7 +78,8 @@ class HostService : Service() {
             current.value = try {
                 val port = startOnFreePort(host)
                 withContext(Dispatchers.Main) { announcement = NearbyGames(this@HostService).announce(port) }
-                State.Running(port)
+                playing = { table.started }
+                State.Running("http://127.0.0.1:$port/#host=$secret")
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (problem: Exception) {
@@ -124,6 +132,11 @@ class HostService : Service() {
 
         private val current = MutableStateFlow<State>(State.Off)
         val state: StateFlow<State> = current.asStateFlow()
+
+        /** Whether stopping now would end a game in progress. */
+        @Volatile
+        var playing: () -> Boolean = { false }
+            private set
 
         fun start(context: Context) {
             context.startForegroundService(Intent(context, HostService::class.java))
