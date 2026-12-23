@@ -38,7 +38,7 @@ class Game private constructor(entries: List<Entry>) {
     fun submit(command: Command, at: Long): Decision {
         if (command.id in applied) return Decision.Repeated
         val events = try {
-            Rules(state, command, recent(at)).events()
+            Rules(state, command, at, recent(at), entries).events()
         } catch (stopped: Stopped) {
             return stopped.decision
         }
@@ -47,9 +47,33 @@ class Game private constructor(entries: List<Entry>) {
         return Decision.Accepted(entry)
     }
 
+    /** Ends the auction once its time is up. The host calls this often, and it returns null when there is nothing to do. */
+    fun settle(at: Long): Entry? {
+        val auction = state.auction?.takeIf { at >= it.endsAt } ?: return null
+        val bidder = auction.bidder
+        return hostDid(at) {
+            if (bidder != null) {
+                add(MoneyMoved(Account.Player(bidder), Account.Bank, auction.bid, Reason.PURCHASE, auction.property))
+                add(PropertyMoved(auction.property, null, bidder))
+            }
+            add(AuctionEnded(auction.property, bidder, auction.bid))
+            state.auctionQueue.firstOrNull()?.let { add(AuctionStarted(it, at + AUCTION_MS)) }
+        }
+    }
+
+    /** After the host was away, a running auction gets a fresh clock, so nobody loses it unseen. */
+    fun carryOn(at: Long): Entry? {
+        val auction = state.auction ?: return null
+        return hostDid(at) { add(AuctionStarted(auction.property, at + AUCTION_MS)) }
+    }
+
+    private fun hostDid(at: Long, events: MutableList<Event>.() -> Unit): Entry =
+        Entry(entries.size, at, "host-${entries.size}", state.banker, buildList(events)).also { record(it, it.events) }
+
     /** What happened in the last couple of minutes, to notice rent that is about to be paid twice. */
     private fun recent(at: Long): List<Event> =
-        entries.asReversed().asSequence().takeWhile { at - it.at < SAME_VISIT_MS }.flatMap { it.events }.toList()
+        entries.asReversed().asSequence().takeWhile { at - it.at < SAME_VISIT_MS }
+            .filter { it.number !in state.undone }.flatMap { it.events }.toList()
 
     private fun record(entry: Entry, events: List<Event>) {
         require(entry.number == entries.size) { "Entry ${entry.number} is out of order." }
@@ -81,6 +105,10 @@ class Game private constructor(entries: List<Entry>) {
         /** Rebuilds a game from its [log], for example after a restart. */
         fun replay(log: List<Entry>): Game = Game(log)
 
+        internal const val AUCTION_MS = 20_000L
+
+        /** A bid always leaves at least this long to answer it. */
+        internal const val ANSWER_MS = 10_000L
         private const val SAME_VISIT_MS = 120_000L
         private const val MOST_PLAYERS = 12
         private const val LONGEST_NAME = 30

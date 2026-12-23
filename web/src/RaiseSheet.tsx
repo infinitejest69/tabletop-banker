@@ -53,9 +53,11 @@ export function RaiseSheet({ body, owed, table, all, words, send, close }: Props
     asked.some(({ ask }) => {
       if (ask.type !== "bank") return false;
       if (ask.action.type === "mortgage") return action.type === "mortgage" && action.property === ask.action.property;
-      return ask.action.type === "set-level" && action.type === "set-level" && action.streets[0] === ask.action.streets[0];
+      return (
+        ask.action.type === "set-level" && action.type === "set-level" && action.streets[0] === ask.action.streets[0]
+      );
     });
-  const debt = debtOf(body.action);
+  const debt = debtOf(body.action, table);
   const hopeless = cash + couldRaise < owed;
 
   if (cash >= owed) {
@@ -87,11 +89,18 @@ export function RaiseSheet({ body, owed, table, all, words, send, close }: Props
             : "There is nothing left to sell or mortgage."
           : `Raise ${words.money(owed - cash)} more to pay it.`}
       </p>
+      {debt && <p>You could also close this and offer someone a trade.</p>}
       {waiting && <p role="status">Waiting for {words.name(table.banker)} to approve.</p>}
       {options.length > 0 && !(hopeless && debt) && (
         <div class="stack options">
           {options.map((option) => (
-            <button key={option.label} type="button" class="split" disabled={isAsked(option.action)} onClick={() => act(option.action)}>
+            <button
+              key={option.label}
+              type="button"
+              class="split"
+              disabled={isAsked(option.action)}
+              onClick={() => act(option.action)}
+            >
               <span>{option.label}</span>
               <strong>+{words.money(option.amount)}</strong>
             </button>
@@ -125,8 +134,11 @@ export function RaiseSheet({ body, owed, table, all, words, send, close }: Props
 }
 
 /** Only a bill, or a payment the rules demand, can bankrupt a player. */
-function debtOf(action: Action): Debt | null {
-  if (action.type === "approve") return { type: "bill", request: action.request };
+function debtOf(action: Action, table: Table): Debt | null {
+  if (action.type === "approve") {
+    const bill = table.requests.some((request) => request.id === action.request && request.ask.type === "money");
+    return bill ? { type: "bill", request: action.request } : null;
+  }
   if (action.type === "pay-rent" || action.type === "pay-fee" || action.type === "pay-repairs")
     return { type: "payment", payment: action };
   if (action.type === "pay" && action.to.length === 1 && action.to[0]!.type !== "player")

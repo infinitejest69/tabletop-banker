@@ -75,6 +75,32 @@ data class Mortgage(val property: String) : BankAction
 @SerialName("pay-off-mortgage")
 data class PayOffMortgage(val property: String) : BankAction
 
+/** Puts a property nobody owns up for auction, or in the queue if one is already running. */
+@Serializable
+@SerialName("start-auction")
+data class StartAuction(val property: String) : BankAction
+
+/** [property] makes sure a slow phone does not bid on the next auction by mistake. */
+@Serializable
+@SerialName("bid")
+data class Bid(val property: String, val amount: Long) : Action
+
+/** What one player puts into a trade. */
+@Serializable
+data class Side(val cash: Long = 0, val properties: List<String> = emptyList(), val releaseCards: Int = 0) {
+    val isEmpty: Boolean get() = cash == 0L && properties.isEmpty() && releaseCards == 0
+}
+
+/** Offers [give] for [get]. [answering] is the trade this replaces, which makes it a counter-offer. */
+@Serializable
+@SerialName("offer-trade")
+data class OfferTrade(val to: PlayerId, val give: Side, val get: Side, val answering: Int? = null) : Action
+
+/** Reverses everything in the log entry with this number, once everyone affected agrees. */
+@Serializable
+@SerialName("undo")
+data class Undo(val entry: Int) : Action
+
 /** Pays the same [amount] to each of [to]. */
 @Serializable
 @SerialName("pay")

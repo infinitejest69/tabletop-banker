@@ -19,8 +19,14 @@ interface Problem {
 function App({ phone }: { phone: string }) {
   const [view, setView] = useState<View>(NOTHING_YET);
   const [problem, setProblem] = useState<Problem | null>(null);
+  const [bidProblem, setBidProblem] = useState<string | null>(null);
   const connection = useMemo(
-    () => new Connection(`ws://${location.host}/live`, phone, setView, (body, result) => setProblem({ body, result })),
+    () =>
+      new Connection(`ws://${location.host}/live`, phone, setView, (body, result) => {
+        if (body.type === "play" && body.action.type === "bid" && result.type === "refused")
+          setBidProblem(result.reason);
+        else setProblem({ body, result });
+      }),
     [phone],
   );
 
@@ -43,7 +49,10 @@ function App({ phone }: { phone: string }) {
   const { board, table, online, waiting } = view;
   const words = new Words(board, table);
   const all = useMemo(() => (board ? groups(board) : []), [board]);
-  const send = (body: Body) => connection.send(body);
+  const send = (body: Body) => {
+    setBidProblem(null);
+    connection.send(body);
+  };
 
   return (
     <>
@@ -54,7 +63,15 @@ function App({ phone }: { phone: string }) {
         <Lobby table={table} words={words} address={view.address} busy={waiting.length > 0} send={send} />
       )}
       {board && table && table.started && (
-        <Play table={table} board={board} all={all} words={words} waiting={waiting.length > 0} send={send} />
+        <Play
+          table={table}
+          board={board}
+          all={all}
+          words={words}
+          waiting={waiting.length > 0}
+          bidProblem={bidProblem}
+          send={send}
+        />
       )}
       {problem && table && (
         <Explain problem={problem} table={table} all={all} words={words} send={send} close={() => setProblem(null)} />
@@ -104,7 +121,9 @@ function Explain(props: {
   }
   if (result.type === "cannot-pay") {
     if (body.type !== "play") return null;
-    return <RaiseSheet body={body} owed={result.owed} table={table} all={all} words={words} send={send} close={close} />;
+    return (
+      <RaiseSheet body={body} owed={result.owed} table={table} all={all} words={words} send={send} close={close} />
+    );
   }
   return (
     <Sheet title="That did not work" close={close}>

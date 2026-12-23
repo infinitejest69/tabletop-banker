@@ -59,6 +59,33 @@ data class RequestMade(val request: Request) : Event
 data class RequestClosed(val request: Int, val outcome: Outcome) : Event
 
 @Serializable
+@SerialName("undo-agreed")
+data class UndoAgreed(val request: Int, val player: PlayerId) : Event
+
+/** Comes with the events that put everything back. */
+@Serializable
+@SerialName("undone")
+data class Undone(val entry: Int) : Event
+
+@Serializable
+@SerialName("auction-queued")
+data class AuctionQueued(val property: String) : Event
+
+/** Also sent to give a running auction a fresh clock, after the host was away. */
+@Serializable
+@SerialName("auction-started")
+data class AuctionStarted(val property: String, val endsAt: Long) : Event
+
+@Serializable
+@SerialName("bid-made")
+data class BidMade(val player: PlayerId, val amount: Long, val endsAt: Long) : Event
+
+/** Nobody bid if [winner] is null. */
+@Serializable
+@SerialName("auction-ended")
+data class AuctionEnded(val property: String, val winner: PlayerId?, val amount: Long) : Event
+
+@Serializable
 @SerialName("player-out")
 data class PlayerOut(val player: PlayerId, val owedTo: Account) : Event
 
@@ -67,9 +94,10 @@ data class PlayerOut(val player: PlayerId, val owedTo: Account) : Event
 data class GameWon(val player: PlayerId) : Event
 
 @Serializable
-enum class Outcome { APPROVED, DECLINED, WITHDRAWN, CANCELLED }
+enum class Outcome { APPROVED, DECLINED, WITHDRAWN, CANCELLED, COUNTERED }
 
 @Serializable
 enum class Reason {
-    START, PAYDAY, FROM_BANK, POT, PURCHASE, RENT, BUILDING, SALE, MORTGAGE, MORTGAGE_PAID_OFF, FEE, REPAIRS, OTHER, BANKRUPTCY
+    START, PAYDAY, FROM_BANK, POT, PURCHASE, RENT, BUILDING, SALE, MORTGAGE, MORTGAGE_PAID_OFF, FEE, REPAIRS, OTHER, BANKRUPTCY,
+    TRADE, UNDO
 }

@@ -8,7 +8,14 @@ import kotlin.math.abs
 internal class Stopped(val decision: Decision) : Exception(null, null, false, false)
 
 /** Works out what one [command] does to the game, or why it cannot happen. Nothing here changes [state]. */
-internal class Rules(private val state: GameState, private val command: Command, private val recent: List<Event>) {
+internal class Rules(
+    private val state: GameState,
+    private val command: Command,
+    /** The host's clock. */
+    private val at: Long,
+    private val recent: List<Event>,
+    private val log: List<Entry>,
+) {
     private val board = state.board
 
     fun events(): List<Event> {
@@ -32,6 +39,9 @@ internal class Rules(private val state: GameState, private val command: Command,
             is Decline -> decline(request(action.request))
             is Withdraw -> withdraw(me, request(action.request))
             is GoBankrupt -> goBankrupt(me, action.debt)
+            is Bid -> bid(me, action)
+            is OfferTrade -> offerTrade(me, action)
+            is Undo -> undo(me, action)
         }
     }
 
@@ -67,11 +77,27 @@ internal class Rules(private val state: GameState, private val command: Command,
         is SetLevel -> setLevel(player, action)
         is Mortgage -> mortgage(player, action)
         is PayOffMortgage -> payOffMortgage(player, action)
+        is StartAuction -> {
+            val property = property(action.property)
+            checkForSale(property)
+            BankResult(auction(listOf(property.id)))
+        }
+    }
+
+    private fun checkForSale(property: Property) {
+        state.holdings[property.id]?.let { refuse("${name(it.owner)} already owns ${property.name}.") }
+        if (state.auction?.property == property.id) refuse("${property.name} is being auctioned now.")
+        if (property.id in state.auctionQueue) refuse("${property.name} is waiting to be auctioned.")
+    }
+
+    /** Starts the first one now if nothing is being auctioned, and queues the rest. */
+    private fun auction(properties: List<String>): List<Event> = properties.mapIndexed { index, property ->
+        if (index == 0 && state.auction == null) AuctionStarted(property, at + Game.AUCTION_MS) else AuctionQueued(property)
     }
 
     private fun buy(player: Player, action: Buy): BankResult {
         val property = property(action.property)
-        state.holdings[property.id]?.let { refuse("${name(it.owner)} already owns ${property.name}.") }
+        checkForSale(property)
         val payment = move(player.account, Bank, property.price, Reason.PURCHASE, property.id)
         afford(player, payment)
         return BankResult(payment + PropertyMoved(property.id, null, player.id))
@@ -242,6 +268,16 @@ internal class Rules(private val state: GameState, private val command: Command,
                 if (ask.reason == Reason.RENT) warnUnlessOverridden(paidAlready(payer, checkNotNull(ask.property)))
                 payment
             }
+            is Ask.Trade -> {
+                val trade = trade(asker, checkNotNull(state.player(ask.with)), ask.give, ask.get)
+                warnUnlessOverridden(trade.warnings - request.warnings.toSet())
+                trade.events
+            }
+            is Ask.ToUndo -> {
+                val reversal = reversal(ask.entry)
+                if (ask.waitingFor != listOf(command.by)) return listOf(UndoAgreed(request.id, command.by))
+                reversal.events()
+            }
         }
         return events + RequestClosed(request.id, Outcome.APPROVED)
     }
@@ -260,7 +296,79 @@ internal class Rules(private val state: GameState, private val command: Command,
         when (val ask = request.ask) {
             is Ask.OfBank -> if (command.by != state.banker) refuse("Only the banker can answer that.")
             is Ask.OfPlayer -> if (command.by != ask.from) refuse("Only ${name(ask.from)} can answer that.")
+            is Ask.Trade -> if (command.by != ask.with) refuse("Only ${name(ask.with)} can answer that.")
+            is Ask.ToUndo -> if (command.by !in ask.waitingFor) refuse("Nobody is waiting for your answer to that.")
         }
+    }
+
+    // Auctions
+
+    private fun bid(me: Player, action: Bid): List<Event> {
+        val auction = state.auction?.takeIf { it.property == action.property && at < it.endsAt } ?: refuse("That auction is over.")
+        checkAmount(action.amount)
+        if (auction.bidder == me.id) refuse("You already have the highest bid.")
+        if (action.amount <= auction.bid) refuse("${name(checkNotNull(auction.bidder))} has already bid ${auction.bid}.")
+        if (action.amount > me.cash) refuse("You only have ${me.cash}.")
+        return listOf(BidMade(me.id, action.amount, maxOf(auction.endsAt, at + Game.ANSWER_MS)))
+    }
+
+    // Trades
+
+    private fun offerTrade(me: Player, action: OfferTrade): List<Event> {
+        val with = other(me, action.to)
+        val answered = action.answering?.let { id ->
+            request(id).also { if (it.by != with.id || (it.ask as? Ask.Trade)?.with != me.id) refuse("That trade is not yours to answer.") }
+        }
+        if (action.give.cash > me.cash) refuse("You only have ${me.cash}.")
+        val warnings = trade(me, with, action.give, action.get, now = false).warnings
+        warnUnlessOverridden(warnings)
+        val offer = newRequest(me, Ask.Trade(with.id, action.give, action.get), warnings)
+        return if (answered == null) listOf(offer) else listOf(RequestClosed(answered.id, Outcome.COUNTERED), offer)
+    }
+
+    /** [give] goes from [me] to [with], and [get] comes back. The money only has to be there when it happens [now]. */
+    private fun trade(me: Player, with: Player, give: Side, get: Side, now: Boolean = true): BankResult {
+        if (give.isEmpty && get.isEmpty) refuse("Choose something to trade.")
+        if (give.cash > 0 && get.cash > 0) refuse("Only one side of a trade can pay cash.")
+        val events = side(me, with, give, now) + side(with, me, get, now)
+        val sets = (give.properties + get.properties).mapNotNull { property(it).set }.distinctBy { it.id }
+        val built = sets.filter { set -> set.streets.any { (state.holdings[it.id]?.level ?: 0) > 0 } }
+        return BankResult(events, built.map { "The ${it.name} set has buildings. They stay on their streets." })
+    }
+
+    private fun side(from: Player, to: Player, side: Side, now: Boolean): List<Event> {
+        if (side.cash !in 0..MOST_MONEY) refuse(AMOUNT_HELP)
+        if (side.properties.toSet().size != side.properties.size) refuse("Choose each property once.")
+        if (side.releaseCards !in 0..from.releaseCards) refuse("${from.name} does not have that many release cards.")
+        val payment = move(from.account, to.account, side.cash, Reason.TRADE)
+        if (now) afford(from, payment)
+        return buildList {
+            addAll(payment)
+            for (id in side.properties) {
+                holding(from, property(id))
+                add(PropertyMoved(id, from.id, to.id))
+            }
+            if (side.releaseCards > 0) add(ReleaseCardsMoved(from.id, to.id, side.releaseCards))
+        }
+    }
+
+    // Undo
+
+    private fun undo(me: Player, action: Undo): List<Event> {
+        val reversal = reversal(action.entry)
+        val bankAgrees = reversal.withBank && !state.settings.automaticBank
+        if (me.id !in reversal.affected && !(reversal.withBank && me.id == state.banker)) refuse("Only the players it affects can undo that.")
+        if (state.requests.any { (it.ask as? Ask.ToUndo)?.entry == action.entry }) refuse("Someone has already asked to undo that.")
+        val waitingFor = (reversal.affected + if (bankAgrees) setOf(state.banker) else emptySet()) - me.id
+        if (waitingFor.isEmpty()) return reversal.events()
+        return listOf(newRequest(me, Ask.ToUndo(action.entry, waitingFor.toList(), reversal.money, reversal.properties)))
+    }
+
+    private fun reversal(number: Int): Reversal {
+        val entry = log.getOrNull(number) ?: refuse("There is nothing to undo there.")
+        val reversal = Reversal(state, entry)
+        reversal.problem()?.let { refuse(it) }
+        return reversal
     }
 
     // Everything else
@@ -271,6 +379,7 @@ internal class Rules(private val state: GameState, private val command: Command,
     }
 
     private fun goBankrupt(me: Player, debt: Debt): List<Event> {
+        if (state.setAside(me.id) > 0) refuse(WAIT_FOR_AUCTION)
         val owed = when (debt) {
             is Debt.Owed -> {
                 // Otherwise a player could invent a debt to hand everything to a friend.
@@ -298,7 +407,15 @@ internal class Rules(private val state: GameState, private val command: Command,
                 add(PropertyMoved(property, me.id, null))
             }
         }
-        val involved = state.requests.filter { it.by == me.id || (it.ask as? Ask.OfPlayer)?.from == me.id }
+        val involved = state.requests.filter {
+            it.by == me.id || when (val ask = it.ask) {
+                is Ask.OfBank -> false
+                is Ask.OfPlayer -> ask.from == me.id
+                is Ask.Trade -> ask.with == me.id
+                // Nobody can undo something that involves a player who is out.
+                is Ask.ToUndo -> me.id in Reversal(state, log[ask.entry]).affected
+            }
+        }
         val left = state.players.filter { !it.out && it.id != me.id }
         return buildList {
             addAll(move(me.account, if (heir != null) owedTo else Bank, me.cash, Reason.BANKRUPTCY))
@@ -306,7 +423,7 @@ internal class Rules(private val state: GameState, private val command: Command,
             if (me.releaseCards > 0) add(ReleaseCardsMoved(me.id, heir, me.releaseCards))
             involved.forEach { add(RequestClosed(it.id, Outcome.CANCELLED)) }
             add(PlayerOut(me.id, owedTo))
-            if (left.size == 1) add(GameWon(left.single().id))
+            if (left.size == 1) add(GameWon(left.single().id)) else if (heir == null) addAll(auction(state.ownedBy(me.id).keys.toList()))
         }
     }
 
@@ -319,7 +436,8 @@ internal class Rules(private val state: GameState, private val command: Command,
 
     private fun afford(player: Player, payments: List<MoneyMoved>) {
         val total = payments.sumOf { it.amount }
-        if (total <= player.cash) return
+        if (total <= player.cash - state.setAside(player.id)) return
+        if (total <= player.cash) refuse(if (player.id == command.by) WAIT_FOR_AUCTION else "${player.name} has a bid in the auction. Wait for it to finish.")
         if (player.id != command.by) refuse("${player.name} does not have enough money for that now.")
         throw Stopped(Decision.CannotPay(total, player.cash, state.couldRaise(player.id)))
     }
@@ -358,6 +476,7 @@ internal class Rules(private val state: GameState, private val command: Command,
     companion object {
         const val MOST_MONEY = 1_000_000L
         private const val AMOUNT_HELP = "Enter an amount from 1 to $MOST_MONEY."
+        private const val WAIT_FOR_AUCTION = "Your bid is set aside until the auction finishes. Try again then."
         private const val LONGEST_NOTE = 60
         private const val LONGEST_ID = 64
     }

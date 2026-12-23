@@ -437,7 +437,92 @@ main.game {
   color: var(--ink);
 }
 
+.list li.opens {
+  padding: 0;
+}
+
+.list li.opens > .sheet {
+  margin: auto auto 0;
+}
+
+.opens > button {
+  width: 100%;
+  padding: 0.625rem 0;
+  border-radius: 0;
+  background: transparent;
+  font-weight: 400;
+}
+
+.opens > button .figures {
+  flex: none;
+  margin-left: 0.75rem;
+}
+
+.list strong.undone {
+  color: var(--quiet);
+  text-decoration: line-through;
+}
+
+/* Auctions */
+
+.auction {
+  margin: 1rem 0;
+  padding: 0.75rem 1rem 1rem;
+  border: 2px solid var(--ink);
+  border-top-width: 0.75rem;
+  border-radius: 1rem;
+}
+
+.auction-top,
+.auction.result {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.auction.result {
+  padding: 0.625rem 0.75rem 0.625rem 1rem;
+  border-width: 2px;
+}
+
+.auction.result p {
+  margin: 0 0.75rem 0 0;
+}
+
+.auction h2,
+.auction h2 + p {
+  margin: 0;
+}
+
+.clock {
+  flex: none;
+  /* The buttons below must not move when the number gets shorter. */
+  min-width: 2ch;
+  text-align: right;
+  margin-left: 0.75rem;
+  font-size: 2.75rem;
+  line-height: 1;
+}
+
+.clock.soon {
+  color: var(--alert);
+}
+
+.auction .bid {
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+.auction form {
+  margin-top: 0.5rem;
+}
+
 /* Property */
+
+.deed {
+  border-left: 0.75rem solid;
+}
+
 
 button.set[aria-pressed="true"] {
   box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--ink);

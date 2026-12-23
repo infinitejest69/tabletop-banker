@@ -1,5 +1,5 @@
 import { builtText, groups, mortgageValue, payOffCost, type Property } from "./property";
-import type { Account, Ask, BankAction, Board, Line, Reason, Request, Seat, SeatId, Table } from "./protocol";
+import type { Account, Ask, BankAction, Board, Line, Reason, Request, Seat, SeatId, Side, Table } from "./protocol";
 
 /** Turns amounts and payments into the words on screen. */
 export class Words {
@@ -45,7 +45,7 @@ export class Words {
   own(line: Line, seat: SeatId): { title: string; detail: string; amount: string; incoming: boolean } {
     const incoming = line.to.type === "player" && line.to.id === seat;
     const other = this.account(incoming ? line.from : line.to);
-    const amount = line.amount === null ? "" : (incoming ? "+" : "−") + this.money(line.amount);
+    const amount = !line.amount ? "" : (incoming ? "+" : "−") + this.money(line.amount);
     const plain = line.reason === "OTHER" || line.reason === "FROM_BANK";
     const title = plain ? line.note || (incoming ? `From ${other}` : `Paid ${other}`) : this.reason(line);
     const detail = plain && !line.note ? "" : incoming ? `From ${other}` : `To ${other}`;
@@ -67,13 +67,39 @@ export class Words {
   /** What a request is for, such as "Payday, £180". */
   request(ask: Ask): string {
     if (ask.type === "bank") return this.bankAction(ask.action);
-    if (ask.reason === "RENT" && ask.property) return `${this.money(ask.amount)} rent for ${this.property(ask.property)}`;
+    if (ask.type === "trade") return `${this.side(ask.give)} for ${this.side(ask.get)}`;
+    if (ask.type === "undo") {
+      const money = ask.money.map(
+        (one) => `${this.money(one.amount)} from ${this.account(one.from)} to ${this.account(one.to)}`,
+      );
+      const sold = ask.properties.map(
+        (one) => `${this.property(one.property)} to ${one.to ? this.name(one.to) : "the bank"}`,
+      );
+      return `Undo ${[...sold, ...money].join(", ")}`;
+    }
+    if (ask.reason === "RENT" && ask.property)
+      return `${this.money(ask.amount)} rent for ${this.property(ask.property)}`;
     return ask.note ? `${this.money(ask.amount)} for ${ask.note}` : this.money(ask.amount);
   }
 
+  /** One side of a trade, such as "Pebble Row, £50 and 1 release card". */
+  side(side: Side): string {
+    const parts = side.properties.map((id) => this.property(id));
+    if (side.cash > 0) parts.push(this.money(side.cash));
+    if (side.releaseCards > 0)
+      parts.push(side.releaseCards === 1 ? "1 release card" : `${side.releaseCards} release cards`);
+    return this.names(parts) || "nothing";
+  }
+
+  names(parts: string[]): string {
+    return parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+  }
+
   /** Who has to answer a request. */
-  answers(request: Request, banker: SeatId | null): SeatId | null {
-    return request.ask.type === "bank" ? banker : request.ask.from;
+  answerers({ ask }: Request, banker: SeatId | null): SeatId[] {
+    if (ask.type === "undo") return ask.waitingFor;
+    const one = ask.type === "bank" ? banker : ask.type === "trade" ? ask.with : ask.from;
+    return one ? [one] : [];
   }
 
   private bankAction(action: BankAction): string {
@@ -90,6 +116,8 @@ export class Words {
         return `Buy ${this.priced(action.property, (one) => one.price)}`;
       case "set-level":
         return `${action.level === 0 ? "Sell all buildings" : builtText(action.level)} on ${action.streets.map((id) => this.property(id)).join(", ")}`;
+      case "start-auction":
+        return `Auction ${this.property(action.property)}`;
       case "mortgage":
         return `Mortgage ${this.priced(action.property, mortgageValue)}`;
       case "pay-off-mortgage":
@@ -100,7 +128,8 @@ export class Words {
   private reason(line: Line): string {
     if (line.reason === "FEE" && line.note) return line.note;
     const title = REASONS[line.reason];
-    return line.property ? `${title}: ${line.property}` : title;
+    const about = line.property || line.note;
+    return about ? `${title}: ${about}` : title;
   }
 }
 
@@ -119,6 +148,8 @@ const REASONS: Record<Reason, string> = {
   REPAIRS: "Repairs",
   OTHER: "Payment",
   BANKRUPTCY: "Bankruptcy",
+  TRADE: "Trade",
+  UNDO: "Undone",
 };
 
 /** Reads a typed amount. Returns 0 when it is not a whole number the bank accepts. */

@@ -10,9 +10,15 @@ import org.tabletopbanker.engine.Command
 import org.tabletopbanker.engine.Decision
 import org.tabletopbanker.engine.Entry
 import org.tabletopbanker.engine.Game
+import org.tabletopbanker.engine.GameStarted
 import org.tabletopbanker.engine.MoneyMoved
 import org.tabletopbanker.engine.NewPlayer
+import org.tabletopbanker.engine.PlayerOut
+import org.tabletopbanker.engine.PropertyMoved
+import org.tabletopbanker.engine.Reason
+import org.tabletopbanker.engine.ReleaseCardsMoved
 import org.tabletopbanker.engine.Settings
+import org.tabletopbanker.engine.Undone
 import java.io.IOException
 
 /**
@@ -34,7 +40,15 @@ class Table(
     /** [phone] is null after the host has freed the seat. */
     private class Seat(val id: String, val name: String, var phone: String?)
 
-    private class Payment(val number: Int, val moved: MoneyMoved, val fromAfter: Long?, val toAfter: Long?)
+    /** Something in a statement. Property that changes hands without money has an amount of 0. */
+    private class Payment(
+        val number: Int,
+        val entry: Int,
+        val final: Boolean,
+        val moved: MoneyMoved,
+        val fromAfter: Long?,
+        val toAfter: Long?,
+    )
 
     private val seats = mutableListOf<Seat>()
     private var seatsMade = 0
@@ -70,7 +84,22 @@ class Table(
         revision.value++
     }
 
+    /** Ends an auction when its time is up. Call it often. */
+    fun tick() = synchronized(this) {
+        game?.settle(clock())?.let {
+            keep(it)
+            revision.value++
+        }
+        Unit
+    }
+
+    private fun keep(entry: Entry) {
+        save { it.add(entry) }
+        remember(entry)
+    }
+
     fun handle(phone: String, message: Message): Result = synchronized(this) {
+        tick()
         val body = message.body
         val result = when {
             message.id.length !in 1..LONGEST_ID -> Result.Refused("That request has no usable id.")
@@ -86,10 +115,7 @@ class Table(
         val game = game ?: return Result.Refused("The game has not started.")
         if (seats.none { it.id == body.seat && it.phone == phone }) return Result.Refused("Another phone plays for them.")
         return when (val decision = game.submit(Command(id, body.seat, body.action, body.override), clock())) {
-            is Decision.Accepted -> Result.Done.also {
-                save { it.add(decision.entry) }
-                remember(decision.entry)
-            }
+            is Decision.Accepted -> Result.Done.also { keep(decision.entry) }
             Decision.Repeated -> Result.Done
             is Decision.Refused -> Result.Refused(decision.reason)
             is Decision.Warned -> Result.Warned(decision.warnings)
@@ -192,6 +218,7 @@ class Table(
         saved.seats.mapTo(seats) { Seat(it.id, it.name, if (it.host) hostPhone else it.phone) }
         seatsMade = seats.maxOf { it.id.drop(1).toInt() }
         replayed.log.forEach(::remember)
+        replayed.carryOn(clock())?.let(::keep)
     }
 
     // The host's secret is new every time, so its seats are marked instead.
@@ -200,11 +227,31 @@ class Table(
     private fun saveSeats() = save { it.add(savedSeats()) }
 
     private fun remember(entry: Entry) {
-        for (moved in entry.events.filterIsInstance<MoneyMoved>()) {
+        val bankrupt = entry.events.any { it is PlayerOut }
+        val final = bankrupt || entry.events.any { it is GameStarted || it is Undone }
+        fun add(moved: MoneyMoved) {
             balances.merge(moved.from, -moved.amount, Long::plus)
             balances.merge(moved.to, moved.amount, Long::plus)
-            payments += Payment(payments.size, moved, balances[moved.from], balances[moved.to])
+            payments += Payment(payments.size, entry.number, final, moved, balances[moved.from], balances[moved.to])
         }
+        val reason = when {
+            bankrupt -> Reason.BANKRUPTCY
+            entry.events.any { it is Undone } -> Reason.UNDO
+            else -> Reason.TRADE
+        }
+        for (event in entry.events) when (event) {
+            is MoneyMoved -> add(event)
+            // The bank's own sales already have a payment.
+            is PropertyMoved -> handover(event.from, event.to) { from, to -> add(MoneyMoved(from, to, 0, reason, event.property)) }
+            is ReleaseCardsMoved -> handover(event.from, event.to) { from, to ->
+                add(MoneyMoved(from, to, 0, reason, note = if (event.count == 1) "Release card" else "${event.count} release cards"))
+            }
+            else -> Unit
+        }
+    }
+
+    private fun handover(from: String?, to: String?, add: (Account, Account) -> Unit) {
+        if (from != null && to != null) add(Account.Player(from), Account.Player(to))
     }
 
     /** What [phone] may see. Private amounts are left out here, because hiding them on screen would not be enough. */
@@ -217,7 +264,13 @@ class Table(
         fun involves(account: Account) = account is Account.Player && account.id in mine
         fun Payment.line(amountShown: Boolean, after: Long? = null) = Line(
             number, moved.from, moved.to, moved.amount.takeIf { amountShown }, moved.reason,
-            moved.property?.let { board.property(it).name }, moved.note, after,
+            moved.property?.let { board.property(it).name }, moved.note, entry,
+            when {
+                state != null && entry in state.undone -> UndoState.DONE
+                final -> UndoState.NEVER
+                else -> UndoState.POSSIBLE
+            },
+            after,
         )
 
         Update.View(
@@ -247,6 +300,8 @@ class Table(
                 request.by in mine || when (ask) {
                     is Ask.OfBank -> open || runsBank
                     is Ask.OfPlayer -> ask.from in mine
+                    is Ask.Trade -> ask.with in mine
+                    is Ask.ToUndo -> ask.waitingFor.any { it in mine }
                 }
             },
             accounts = mine.associateWith { id ->
@@ -256,6 +311,9 @@ class Table(
             },
             bankLog = payments.latest { it.moved.from !is Account.Player || it.moved.to !is Account.Player }
                 .map { it.line(amountShown = open || runsBank || involves(it.moved.from) || involves(it.moved.to)) },
+            auction = state?.auction?.let { AuctionView(it.property, maxOf(0, it.endsAt - clock()), it.bid, it.bidder) },
+            auctionQueue = state?.auctionQueue.orEmpty(),
+            lastAuction = state?.lastAuction,
             winner = state?.winner,
         )
     }
