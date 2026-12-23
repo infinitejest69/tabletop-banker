@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
+  tests:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -31,21 +31,12 @@ jobs:
       - name: Web client tests
         working-directory: web
         run: npm ci && npm test
-      - name: Engine and server tests, lint and a debug build
-        run: ./gradlew --continue :engine:test :server:test :app:lintDebug :app:assembleDebug
-      - uses: actions/upload-artifact@v7
-        with:
-          name: tabletop-banker-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+      - name: Engine and server tests, and lint
+        run: ./gradlew --continue :engine:test :server:test :app:lintDebug
 
-  phone:
+  app:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        # The oldest version supported, and the one the app targets.
-        android: [26, 36]
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -58,8 +49,32 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - name: Build the test app
+      - name: Build the app and its phone tests
         run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tabletop-banker-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: phone-tests
+          path: app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+
+  phone:
+    needs: app
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # Pull requests use the version the app targets. After a merge, the oldest supported one runs too.
+        android: ${{ fromJSON(github.event_name == 'pull_request' && '[36]' || '[26, 36]') }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: apks
+          merge-multiple: true
       - name: Allow hardware acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -73,12 +88,10 @@ jobs:
           target: google_apis
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: ./gradlew :app:connectedDebugAndroidTest
+          script: .github/phone-test.sh apks/app-debug.apk apks/app-debug-androidTest.apk results
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: phone-test-report-${{ matrix.android }}
-          path: |
-            app/build/reports/androidTests
-            app/build/outputs/androidTest-results
+          name: phone-test-results-${{ matrix.android }}
+          path: results
           if-no-files-found: ignore
