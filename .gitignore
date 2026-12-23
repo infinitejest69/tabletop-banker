@@ -1,0 +1,26 @@
+# Android and Gradle
+.gradle/
+build/
+local.properties
+captures/
+.cxx/
+*.apk
+*.aab
+
+# Signing keys
+*.jks
+*.keystore
+keystore.properties
+
+# Web client
+node_modules/
+dist/
+
+# Boards you import for your own use
+boards/local/
+
+# Editors
+.idea/
+*.iml
+.vscode/
+.DS_Store
