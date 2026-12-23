@@ -1,0 +1,83 @@
+package org.tabletopbanker.engine
+
+/** The answer to a command. Only [Accepted] changes the game. */
+sealed interface Decision {
+    data class Accepted(val entry: Entry) : Decision
+
+    /** This command was applied earlier, so there is nothing more to do. */
+    data object Repeated : Decision
+
+    data class Refused(val reason: String) : Decision
+
+    /** Allowed, but against the usual rules. Send it again with override to go ahead. */
+    data class Warned(val warnings: List<String>) : Decision
+
+    /** The player is short. They are bankrupt if [cash] and [couldRaise] together do not cover [owed]. */
+    data class CannotPay(val owed: Long, val cash: Long, val couldRaise: Long) : Decision
+}
+
+/** A game in progress: the log of what happened, and the state it leads to. Use it from one thread at a time. */
+class Game private constructor(entries: List<Entry>) {
+    private val entries = mutableListOf<Entry>()
+    private val applied = mutableSetOf<String>()
+
+    var state: GameState
+        private set
+
+    /** Everything needed to save the game and carry on later. */
+    val log: List<Entry> get() = entries.toList()
+
+    init {
+        val first = requireNotNull(entries.firstOrNull()) { "The log is empty." }
+        val start = requireNotNull(first.events.firstOrNull() as? GameStarted) { "The log does not begin with a new game." }
+        state = GameState.after(start)
+        record(first, first.events.drop(1))
+        entries.drop(1).forEach { record(it, it.events) }
+    }
+
+    fun submit(command: Command, at: Long): Decision {
+        if (command.id in applied) return Decision.Repeated
+        val events = try {
+            Rules(state, command).events()
+        } catch (stopped: Stopped) {
+            return stopped.decision
+        }
+        val entry = Entry(entries.size, at, command.id, command.by, events)
+        record(entry, events)
+        return Decision.Accepted(entry)
+    }
+
+    private fun record(entry: Entry, events: List<Event>) {
+        require(entry.number == entries.size) { "Entry ${entry.number} is out of order." }
+        state = events.fold(state, GameState::after)
+        entries += entry
+        applied += entry.command
+    }
+
+    companion object {
+        const val START = "start"
+
+        fun start(board: Board, settings: Settings, players: List<NewPlayer>, banker: PlayerId, at: Long): Game {
+            val problems = board.problems()
+            require(problems.isEmpty()) { problems.joinToString("\n") }
+            require(players.size in 2..MOST_PLAYERS) { "A game needs 2 to $MOST_PLAYERS players." }
+            require(players.map { it.id }.toSet().size == players.size) { "Two players have the same id." }
+            require(players.all { it.name.isNotBlank() && it.name.length <= LONGEST_NAME }) { "Every player needs a name of up to $LONGEST_NAME letters." }
+            require(players.map { it.name.trim().lowercase() }.toSet().size == players.size) { "Two players have the same name." }
+            require(players.any { it.id == banker }) { "The banker has to be one of the players." }
+            require(settings.startingCash in 1..Rules.MOST_MONEY) { "Starting cash must be from 1 to ${Rules.MOST_MONEY}." }
+            require(settings.payday in 0..Rules.MOST_MONEY) { "Payday must be from 0 to ${Rules.MOST_MONEY}." }
+
+            val events = listOf(GameStarted(board, settings, players, banker)) + players.map {
+                MoneyMoved(Account.Bank, Account.Player(it.id), settings.startingCash, Reason.START)
+            }
+            return Game(listOf(Entry(0, at, START, banker, events)))
+        }
+
+        /** Rebuilds a game from its [log], for example after a restart. */
+        fun replay(log: List<Entry>): Game = Game(log)
+
+        private const val MOST_PLAYERS = 12
+        private const val LONGEST_NAME = 30
+    }
+}

@@ -8,6 +8,7 @@
   "houses": 30,
   "hotels": 10,
   "fullSetMultiplier": 2,
+  "releaseCards": 2,
   "sets": [
     {
       "id": "slate",

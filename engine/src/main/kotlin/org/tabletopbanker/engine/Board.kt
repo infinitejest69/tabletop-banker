@@ -21,7 +21,14 @@ data class Board(
     val transport: Transport,
     val utilities: Utilities,
     val fees: List<Fee> = emptyList(),
+    /** How many cards in the box let a player leave jail. */
+    val releaseCards: Int = 2,
 ) {
+    /** Every property, by id. */
+    val properties: Map<String, Property> by lazy { Property.all(this) }
+
+    fun property(id: String): Property = properties.getValue(id)
+
     /** Returns every problem found, so someone typing in a board can fix them together. */
     fun problems(): List<String> = buildList {
         fun check(ok: Boolean, message: String) {
@@ -32,6 +39,7 @@ data class Board(
         check(startingCash > 0, "Starting cash must be more than zero.")
         check(payday >= 0, "Payday cannot be negative.")
         check(houses >= 0 && hotels >= 0, "The house and hotel limits cannot be negative.")
+        check(releaseCards >= 0, "The number of release cards cannot be negative.")
         check(fullSetMultiplier >= 1, "The full set multiplier must be at least 1.")
         check(sets.isNotEmpty(), "The board needs at least one set.")
         for (set in sets) {
@@ -64,6 +72,9 @@ data class Board(
 
         /** No buildings, one to four houses, then a hotel. */
         const val RENT_LEVELS = 6
+
+        /** The building level that means a hotel. */
+        const val HOTEL = RENT_LEVELS - 1
 
         fun parse(text: String): Board {
             val board = Json.decodeFromString<Board>(text)
