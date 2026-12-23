@@ -104,6 +104,11 @@ export function Backup({ seat, send }: { seat: Table["seats"][number]; send: (bo
   );
 }
 
+/** Only the app opens the page this way. It has the camera, which browsers keep from pages on the local network. */
+const IN_HOST_APP = /^#host=/.test(location.hash);
+/** The app sends this with the text of the code. */
+const SCANNED = "board-scanned";
+
 function Boards(props: { table: Table; board: Board; send: (body: Body) => void; edit: (board: Board) => void }) {
   const { table, board, send, edit } = props;
   const [open, setOpen] = useState<"share" | "add" | "delete" | null>(null);
@@ -111,6 +116,11 @@ function Boards(props: { table: Table; board: Board; send: (body: Body) => void;
   // The first board comes with the app.
   const own = table.boards.indexOf(board.name) > 0;
   const close = () => setOpen(null);
+  useEffect(() => {
+    const add = (event: Event) => send({ type: "save-board", text: (event as CustomEvent<string>).detail });
+    window.addEventListener(SCANNED, add);
+    return () => window.removeEventListener(SCANNED, add);
+  });
   return (
     <section>
       <h2>Board</h2>
@@ -135,6 +145,11 @@ function Boards(props: { table: Table; board: Board; send: (body: Body) => void;
         <button type="button" onClick={() => edit(own ? board : { ...board, name: "" })}>
           {own ? `Change ${board.name}` : "Make your own board"}
         </button>
+        {IN_HOST_APP && (
+          <button type="button" onClick={() => location.assign("tabletopbanker:scan")}>
+            Scan a board
+          </button>
+        )}
         <button type="button" onClick={() => setOpen("add")}>
           Add a board from text
         </button>

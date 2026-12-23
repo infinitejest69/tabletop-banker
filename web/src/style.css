@@ -879,3 +879,11 @@ fieldset label {
 .earners .bar strong {
   margin-left: 0.5rem;
 }
+
+/* Dense, so it gets all the room there is. */
+.board-code {
+  display: block;
+  width: 100%;
+  max-width: 460px;
+  margin: 0 auto;
+}

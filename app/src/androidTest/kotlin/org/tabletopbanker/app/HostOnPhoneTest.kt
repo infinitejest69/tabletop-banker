@@ -32,6 +32,8 @@ import org.junit.runner.RunWith
 import org.tabletopbanker.engine.Account
 import org.tabletopbanker.engine.Board
 import org.tabletopbanker.engine.Pay
+import org.tabletopbanker.server.BoardCode
+import org.tabletopbanker.server.BoardShelf
 import org.tabletopbanker.server.Body
 import org.tabletopbanker.server.CopyKeeper
 import org.tabletopbanker.server.GameHost
@@ -153,6 +155,13 @@ class HostOnPhoneTest {
 
         withTimeout(60.seconds) {
             val page = (HostService.state.first { it is HostService.State.Running } as HostService.State.Running).page
+            val board = Board.bundled().copy(schema = null, name = "Scanned board")
+            val lobby = activity.findViewById<WebView>(R.id.game)
+            until(lobby, "document.body.textContent.indexOf('Scan a board') >= 0")
+            instrumentation.runOnMainSync { activity.scanned(BoardCode.of(board)) }
+            until(lobby, "document.body.textContent.indexOf('Change Scanned board') >= 0")
+            BoardShelf(File(context.filesDir, "boards")).delete(board.name)
+
             HttpClient(CIO) { install(WebSockets) }.use { client ->
                 client.webSocket(page.replace("http", "ws").replaceAfter("#", "").replace("#", "live")) {
                     say(Hello("the-guest-phones-secret"))

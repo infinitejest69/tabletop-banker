@@ -32,11 +32,11 @@ class BoardShelf(private val folder: File) {
         File(folder, name.trim().lowercase().toByteArray().joinToString("") { "%02x".format(it) }.take(200) + ".json")
 
     companion object {
-        /** Reads a typed or pasted board. Fails with a reason people can act on. */
+        /** Reads a typed, pasted or scanned board. Fails with a reason people can act on. */
         fun read(text: String): Board = try {
-            Board.parse(text)
+            Board.parse(if (BoardCode.isCode(text)) protocol.encodeToString(BoardCode.read(text)) else text)
         } catch (_: SerializationException) {
-            throw IllegalArgumentException("That is not a board from this app. Copy all of the text and try again.")
+            throw IllegalArgumentException("That is not a board from this app. Copy all of the text, or scan the code under Share.")
         }
     }
 }

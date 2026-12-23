@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Intent
 import android.content.res.ColorStateList
 import android.os.Build
 import android.os.Bundle
@@ -29,6 +30,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import org.tabletopbanker.server.CopyKeeper
 import org.tabletopbanker.server.LocalAddress
 import org.tabletopbanker.server.SavedGame
@@ -85,6 +87,11 @@ class MainActivity : Activity() {
             webViewClient = object : WebViewClient() {
                 /** The page leaves for another address when another phone takes over the game. */
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                    if (request.url.toString() == SCAN) {
+                        // Pages from another phone have no business with the camera.
+                        if (hosting()) startActivityForResult(Intent(this@MainActivity, ScanActivity::class.java), SCAN_REQUEST)
+                        return true
+                    }
                     val joined = guest.value as? Guest.Joined ?: return false
                     val url = LocalAddress.gameUrl(request.url.authority.orEmpty())
                     if (!request.isForMainFrame || url == null || url == joined.url) return false
@@ -122,6 +129,20 @@ class MainActivity : Activity() {
         scope?.cancel()
         scope = null
         super.onStop()
+    }
+
+    private fun hosting() = HostService.state.value is HostService.State.Running
+
+    @Deprecated("The newer way needs a library that this app does not have.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == SCAN_REQUEST && resultCode == RESULT_OK) data?.getStringExtra(ScanActivity.TEXT)?.let(::scanned)
+    }
+
+    /** Hands the code to the host's own page, which adds the board or says what is wrong with it. */
+    internal fun scanned(text: String) {
+        if (!hosting()) return
+        val script = "window.dispatchEvent(new CustomEvent('board-scanned', {detail: ${JSONObject.quote(text)}}))"
+        findViewById<WebView>(R.id.game).evaluateJavascript(script, null)
     }
 
     private fun offerSavedGame() {
@@ -352,5 +373,7 @@ class MainActivity : Activity() {
         const val SECRET = "phone"
         const val KEEP_ON = "keep-screen-on"
         const val REACH_MS = 5000
+        const val SCAN = "tabletopbanker:scan"
+        const val SCAN_REQUEST = 1
     }
 }
