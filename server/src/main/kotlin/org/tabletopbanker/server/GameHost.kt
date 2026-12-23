@@ -14,6 +14,7 @@ import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondText
+import io.ktor.server.routing.RoutingContext
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
 import io.ktor.server.websocket.WebSockets
@@ -98,6 +99,11 @@ class GameHost(
         stopServer = null
     }
 
+    private suspend fun RoutingContext.picture(svg: String?) {
+        call.response.header(HttpHeaders.CacheControl, "no-store")
+        if (svg == null) call.respond(HttpStatusCode.NotFound) else call.respondText(svg, ContentType.Image.SVG)
+    }
+
     private fun Application.routes() {
         install(WebSockets) {
             pingPeriod = 10.seconds
@@ -146,11 +152,9 @@ class GameHost(
                 }
             }
             get("/join.svg") {
-                val address = joinAddress()
-                call.response.header(HttpHeaders.CacheControl, "no-store")
-                if (address == null) call.respond(HttpStatusCode.NotFound)
-                else call.respondText(joinCode("http://$address"), ContentType.Image.SVG)
+                picture(joinAddress()?.let { qrCode("http://$it") })
             }
+            get("/board.svg") { picture(qrCode(BoardCode.of(table.board))) }
             // A page that lost its host asks other phones this, and pages may only read it if we say so.
             get("/game") {
                 call.response.header(HttpHeaders.AccessControlAllowOrigin, "*")

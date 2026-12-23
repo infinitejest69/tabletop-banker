@@ -88,7 +88,16 @@ class GameHostTest {
 
     @Test
     fun theJoinCodeLeadsToThisHost() = hosted { client, port ->
-        val picture = client.get("http://127.0.0.1:$port/join.svg").bodyAsText()
+        assertEquals("http://192.168.0.7:$port", scan(client.get("http://127.0.0.1:$port/join.svg").bodyAsText()))
+    }
+
+    @Test
+    fun theBoardCodeHoldsTheWholeBoard() = hosted { client, port ->
+        val scanned = scan(client.get("http://127.0.0.1:$port/board.svg").bodyAsText())
+        assertEquals(Board.bundled().withoutIds(), BoardShelf.read(scanned).withoutIds())
+    }
+
+    private fun scan(picture: String): String {
         val size = Regex("""viewBox="0 0 (\d+)""").find(picture)!!.groupValues[1].toInt()
         val scale = 4
         val pixels = IntArray(size * size * scale * scale) { 0xFFFFFF }
@@ -97,7 +106,7 @@ class GameHostTest {
             for (dy in 0 until scale) for (dx in 0 until scale) pixels[(y * scale + dy) * size * scale + x * scale + dx] = 0
         }
         val bitmap = BinaryBitmap(HybridBinarizer(RGBLuminanceSource(size * scale, size * scale, pixels)))
-        assertEquals("http://192.168.0.7:$port", QRCodeReader().decode(bitmap).text)
+        return QRCodeReader().decode(bitmap).text
     }
 
     @Test

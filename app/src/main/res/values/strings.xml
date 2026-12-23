@@ -12,6 +12,9 @@
     <string name="carry_on">Carry on</string>
     <string name="new_game">New game</string>
     <string name="keep_on">Keep screen on</string>
+    <string name="scan_help">Point the camera at the code. On the other phone, it is under Share, below the board.</string>
+    <string name="camera_title">The camera is off for this app</string>
+    <string name="camera_help">To scan a board, allow the camera in Android\'s settings for this app. You can also add a board from text.</string>
     <string name="take_over">Take over the game</string>
     <string name="host_lost">The host has not answered for a while. If its phone is off or has left, this one can carry on with nothing lost.</string>
     <string name="take_over_title">Take over the game?</string>

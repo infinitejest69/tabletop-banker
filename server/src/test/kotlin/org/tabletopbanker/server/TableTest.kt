@@ -164,7 +164,7 @@ class TableTest {
             assertEquals(listOf("Saltmarsh Bay", "Home"), table.view(HOST).boards)
             assertEquals(emptyList(), table.view(OTHER).boards)
 
-            val nonsense = "That is not a board from this app. Copy all of the text and try again."
+            val nonsense = "That is not a board from this app. Copy all of the text, or scan the code under Share."
             assertEquals(Result.Refused(nonsense), tries(HOST, Body.SaveBoard("hello")))
             val wrong = protocol.encodeToString(Board.bundled().copy(name = "Odd", startingCash = 0, payday = -1))
             assertEquals(Result.Refused("Starting cash must be more than zero.\nPayday cannot be negative."), tries(HOST, Body.SaveBoard(wrong)))

@@ -103,6 +103,7 @@ dependencies {
     implementation(project(":server"))
     implementation(libs.coroutines.android)
     implementation(libs.zxing.core)
+    implementation(libs.zxing.android)
     androidTestImplementation(libs.test.runner)
     androidTestImplementation(libs.test.junit)
     androidTestImplementation(libs.ktor.client.cio)

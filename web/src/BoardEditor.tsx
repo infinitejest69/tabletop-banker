@@ -303,6 +303,7 @@ function Amount(props: { label: string; value: number; set: (value: number) => v
 export function ShareBoard({ board, close }: { board: Board; close: () => void }) {
   const text = useRef<HTMLTextAreaElement>(null);
   const [result, setResult] = useState("");
+  const [fits, setFits] = useState(true);
   const copy = () => {
     text.current!.focus();
     text.current!.setSelectionRange(0, text.current!.value.length);
@@ -311,7 +312,20 @@ export function ShareBoard({ board, close }: { board: Board; close: () => void }
   };
   return (
     <Sheet title={`Share ${board.name}`} close={close}>
-      <p>Send this text to another phone. There, the host picks Add a board from text.</p>
+      {fits ? (
+        <>
+          <p>On the other phone, open the app, tap Host a game, then Scan a board.</p>
+          <img
+            class="board-code"
+            src="/board.svg"
+            alt={`Code for ${board.name}`}
+            onError={() => setFits(false)}
+          />
+          <p>Or send this text, and pick Add a board from text there.</p>
+        </>
+      ) : (
+        <p>This board is too big for a code. Send this text to another phone. There, the host picks Add a board from text.</p>
+      )}
       <label for="board-text">The board</label>
       <textarea id="board-text" ref={text} readOnly rows={6} value={JSON.stringify(board)} />
       <button type="button" class="main wide" onClick={copy}>

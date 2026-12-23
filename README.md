@@ -39,7 +39,7 @@ The copy holds everything the host knows, including private balances, so only th
 
 ## Boards
 
-The app comes with an original board. Before a game, the host can tap **Make your own board** and enter the names, prices and rents of a board they own. Boards you enter stay on your devices. To move one to another phone, share it as text.
+The app comes with an original board. Before a game, the host can tap **Make your own board** and enter the names, prices and rents of a board they own. Boards you enter stay on your devices. To move one to another phone, tap **Share** to show its code. On the other phone, tap **Scan a board**. You can also send a board as text.
 
 ## Build it yourself
 
