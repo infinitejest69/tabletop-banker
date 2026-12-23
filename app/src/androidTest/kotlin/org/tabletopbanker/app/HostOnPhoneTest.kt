@@ -8,6 +8,7 @@ import android.view.View
 import android.view.WindowManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.CheckBox
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.ktor.client.HttpClient
@@ -168,6 +169,15 @@ class HostOnPhoneTest {
                     say(Message("pay", Body.Play("p1", Pay(listOf(Account.Player("p2")), 50))))
                     until(screen, "$BALANCE.indexOf('1,650') >= 0")
                 }
+            }
+
+            val game = activity.findViewById<WebView>(R.id.game)
+            val keepOn = activity.findViewById<CheckBox>(R.id.keep_on)
+            assertTrue(keepOn.isShown)
+            // Twice, so the choice of whoever owns this phone stays.
+            repeat(2) {
+                instrumentation.runOnMainSync { keepOn.performClick() }
+                assertEquals(keepOn.isChecked, game.keepScreenOn)
             }
 
             HostService.stop(context)

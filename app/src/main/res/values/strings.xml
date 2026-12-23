@@ -11,6 +11,7 @@
     <string name="saved_help">A game with %1$s is saved on this phone. It is kept until a new game starts.</string>
     <string name="carry_on">Carry on</string>
     <string name="new_game">New game</string>
+    <string name="keep_on">Keep screen on</string>
     <string name="take_over">Take over the game</string>
     <string name="host_lost">The host has not answered for a while. If its phone is off or has left, this one can carry on with nothing lost.</string>
     <string name="take_over_title">Take over the game?</string>

@@ -56,6 +56,18 @@
             android:gravity="end"
             android:orientation="horizontal">
 
+            <CheckBox
+                android:id="@+id/keep_on"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:buttonTint="@color/ink"
+                android:minHeight="48dp"
+                android:text="@string/keep_on"
+                android:textColor="@color/ink"
+                android:textSize="17sp"
+                android:visibility="gone" />
+
             <Button
                 android:id="@+id/join"
                 android:layout_width="0dp"

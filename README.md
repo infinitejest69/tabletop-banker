@@ -29,6 +29,8 @@ You can also get it from the [releases page](https://github.com/infinitejest69/t
 
 One Android phone hosts the game over your wifi. Other players scan a code on the host's screen and play in their browser, or tap **Join a game** in the app to find it. There are no accounts, and your game stays on your own network.
 
+The app keeps the screen on during a game. Untick **Keep screen on** to save battery. Phones that play in a browser follow their own screen setting.
+
 ### If the host's phone is lost
 
 The host can tick **Backup phone** next to any player who joined with the app. That phone then keeps a copy of the game. If the host's phone breaks, runs out of battery or leaves, the backup phone offers to take over, and the other players move to it by themselves. If the old host comes back, it joins the new one instead of running the game twice.

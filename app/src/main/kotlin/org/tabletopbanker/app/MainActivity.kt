@@ -15,6 +15,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -68,7 +69,16 @@ class MainActivity : Activity() {
             if (guest.value == Guest.Out) searchForGames() else leave()
         }
         findViewById<View>(R.id.take_over).setOnClickListener { confirmTakeOver() }
+        findViewById<CheckBox>(R.id.keep_on).apply {
+            isChecked = getPreferences(MODE_PRIVATE).getBoolean(KEEP_ON, true)
+            setOnCheckedChangeListener { _, yes ->
+                getPreferences(MODE_PRIVATE).edit().putBoolean(KEEP_ON, yes).apply()
+                this@MainActivity.findViewById<View>(R.id.game).keepScreenOn = yes
+            }
+        }
         findViewById<WebView>(R.id.game).apply {
+            // This only counts while the game is showing.
+            keepScreenOn = this@MainActivity.findViewById<CheckBox>(R.id.keep_on).isChecked
             settings.javaScriptEnabled = true
             // Where the page keeps the secret that gets a player their seat back.
             settings.domStorageEnabled = true
@@ -260,6 +270,7 @@ class MainActivity : Activity() {
             visibility = visibleIf(!busy)
             standOut(page == null)
         }
+        findViewById<View>(R.id.keep_on).visibility = visibleIf(page != null)
         findViewById<View>(R.id.share).visibility = visibleIf(page == null && guest == Guest.Out)
 
         val game = findViewById<WebView>(R.id.game)
@@ -339,6 +350,7 @@ class MainActivity : Activity() {
     private companion object {
         const val CHOICE_HEIGHT_DP = 52
         const val SECRET = "phone"
+        const val KEEP_ON = "keep-screen-on"
         const val REACH_MS = 5000
     }
 }
