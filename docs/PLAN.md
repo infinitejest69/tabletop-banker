@@ -142,9 +142,9 @@ Each milestone ends with something that can be used or tested. Do not start the 
 
 ### 1. Rules engine
 
-- [ ] Commands, events and replay
-- [ ] Money, property, rent, building, mortgages and bankruptcy
-- [ ] Randomised tests that play thousands of games and check that money always balances
+- [x] Commands, events and replay
+- [x] Money, property, rent, building, mortgages and bankruptcy
+- [x] Randomised tests that play thousands of games and check that money always balances
 
 **Done when** every rule above, apart from auctions, trades and undo, has a passing test and a refused-action test.
 

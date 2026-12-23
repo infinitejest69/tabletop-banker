@@ -1,0 +1,343 @@
+package org.tabletopbanker.engine
+
+import org.tabletopbanker.engine.Account.Bank
+import org.tabletopbanker.engine.Account.Pot
+import kotlin.math.abs
+
+/** Ends a decision early. It never leaves this module. */
+internal class Stopped(val decision: Decision) : Exception(null, null, false, false)
+
+/** Works out what one [command] does to the game, or why it cannot happen. Nothing here changes [state]. */
+internal class Rules(private val state: GameState, private val command: Command) {
+    private val board = state.board
+
+    fun events(): List<Event> {
+        val me = state.player(command.by) ?: refuse("That player is not in this game.")
+        if (command.id.length !in 1..LONGEST_ID) refuse("That command has no usable id.")
+        if (state.winner != null) refuse("The game is over.")
+        // A banker who is out still runs the bank.
+        if (me.out && command.action !is Approve && command.action !is Decline) refuse("You are out of the game.")
+        return when (val action = command.action) {
+            is BankAction -> askBank(me, action)
+            is Payment -> payments(me, action).also { afford(me, it) }
+            is ChargeRent -> chargeRent(me, action)
+            is AskForMoney -> askForMoney(me, action)
+            UseReleaseCard -> useReleaseCard(me)
+            is Approve -> approve(request(action.request))
+            is Decline -> decline(request(action.request))
+            is Withdraw -> withdraw(me, request(action.request))
+            is GoBankrupt -> goBankrupt(me, action.debt)
+        }
+    }
+
+    // The bank
+
+    private class BankResult(val events: List<Event>, val warnings: List<String> = emptyList())
+
+    private fun askBank(me: Player, action: BankAction): List<Event> {
+        val result = bank(me, action)
+        warnUnlessOverridden(result.warnings)
+        if (state.settings.automaticBank || me.id == state.banker) return result.events
+        return listOf(newRequest(me, Ask.OfBank(action), result.warnings))
+    }
+
+    private fun bank(player: Player, action: BankAction): BankResult = when (action) {
+        CollectPayday -> {
+            if (state.settings.payday == 0L) refuse("This game has no payday.")
+            BankResult(move(Bank, player.account, state.settings.payday, Reason.PAYDAY))
+        }
+        is CollectFromBank -> {
+            checkAmount(action.amount)
+            BankResult(move(Bank, player.account, action.amount, Reason.FROM_BANK, note = checkNote(action.note)))
+        }
+        CollectPot -> {
+            if (state.pot == 0L) refuse("The centre pot is empty.")
+            BankResult(move(Pot, player.account, state.pot, Reason.POT))
+        }
+        KeepReleaseCard -> {
+            if (state.players.sumOf { it.releaseCards } >= board.releaseCards) refuse("Players already hold every release card.")
+            BankResult(listOf(ReleaseCardsMoved(null, player.id, 1)))
+        }
+        is Buy -> buy(player, action)
+        is SetLevel -> setLevel(player, action)
+        is Mortgage -> mortgage(player, action)
+        is PayOffMortgage -> payOffMortgage(player, action)
+    }
+
+    private fun buy(player: Player, action: Buy): BankResult {
+        val property = property(action.property)
+        state.holdings[property.id]?.let { refuse("${name(it.owner)} already owns ${property.name}.") }
+        val payment = move(player.account, Bank, property.price, Reason.PURCHASE, property.id)
+        afford(player, payment)
+        return BankResult(payment + PropertyMoved(property.id, null, player.id))
+    }
+
+    private fun setLevel(player: Player, action: SetLevel): BankResult {
+        if (action.level !in 0..Board.HOTEL) refuse("A street has no buildings, 1 to 4 houses, or a hotel.")
+        if (action.streets.isEmpty() || action.streets.toSet().size != action.streets.size) refuse("Choose each street once.")
+        val streets = action.streets.map { property(it) }
+        val set = streets.first().set ?: refuse("You can only build on streets.")
+        if (streets.any { it.set?.id != set.id }) refuse("Choose streets from one set.")
+        val changes = streets.map { street ->
+            val holding = holding(player, street)
+            if (holding.mortgaged) refuse("${street.name} is mortgaged.")
+            LevelChanged(street.id, holding.level, action.level)
+        }.filter { it.from != it.to }
+        if (changes.isEmpty()) refuse("Nothing would change.")
+        val building = changes.first().to > changes.first().from
+        if (changes.any { (it.to > it.from) != building }) refuse("Build and sell in separate requests.")
+
+        val money = changes.flatMap {
+            val buildings = abs(it.to - it.from)
+            if (building) move(player.account, Bank, buildings * set.buildCost.toLong(), Reason.BUILDING, it.property)
+            else move(Bank, player.account, buildings * property(it.property).buildingSale, Reason.SALE, it.property)
+        }
+        if (building) afford(player, money)
+        return BankResult(money + changes, buildingWarnings(player, set, changes, building))
+    }
+
+    private fun buildingWarnings(player: Player, set: StreetSet, changes: List<LevelChanged>, building: Boolean) = buildList {
+        val after = changes.fold(state) { state, change -> state.after(change) }
+        val mine = set.streets.mapNotNull { street -> after.holdings[street.id]?.takeIf { it.owner == player.id } }
+        if (building && mine.size < set.streets.size) add("${player.name} does not own the whole ${set.name} set.")
+        if (building && mine.any { it.mortgaged }) add("Part of the ${set.name} set is mortgaged.")
+        if (mine.maxOf { it.level } - mine.minOf { it.level } > 1) add("The ${set.name} set would not be built evenly.")
+        // Swapping a hotel for houses can run out too, so this covers selling as well.
+        if (after.housesLeft < 0 && after.housesLeft < state.housesLeft) add("The bank only has ${maxOf(0, state.housesLeft)} houses left.")
+        if (after.hotelsLeft < 0 && after.hotelsLeft < state.hotelsLeft) add("The bank only has ${maxOf(0, state.hotelsLeft)} hotels left.")
+    }
+
+    private fun mortgage(player: Player, action: Mortgage): BankResult {
+        val property = property(action.property)
+        val holding = holding(player, property)
+        if (holding.mortgaged) refuse("${property.name} is already mortgaged.")
+        if (holding.level > 0) refuse("Sell the buildings on ${property.name} first.")
+        val built = property.set?.streets.orEmpty().any { street ->
+            state.holdings[street.id]?.let { it.owner == player.id && it.level > 0 } ?: false
+        }
+        return BankResult(
+            move(Bank, player.account, property.mortgage, Reason.MORTGAGE, property.id) + MortgageChanged(property.id, true),
+            if (built) listOf("The ${property.set?.name} set still has buildings.") else emptyList(),
+        )
+    }
+
+    private fun payOffMortgage(player: Player, action: PayOffMortgage): BankResult {
+        val property = property(action.property)
+        if (!holding(player, property).mortgaged) refuse("${property.name} is not mortgaged.")
+        val payment = move(player.account, Bank, property.payOff, Reason.MORTGAGE_PAID_OFF, property.id)
+        afford(player, payment)
+        return BankResult(payment + MortgageChanged(property.id, false))
+    }
+
+    // Payments between players, the pot and the bank
+
+    /** Does not check that the player has enough, because a bankrupt player needs to know what they owe. */
+    private fun payments(me: Player, payment: Payment): List<MoneyMoved> = when (payment) {
+        is Pay -> {
+            checkAmount(payment.amount)
+            if (payment.to.isEmpty() || payment.to.toSet().size != payment.to.size) refuse("Choose each person to pay once.")
+            val note = checkNote(payment.note)
+            payment.to.flatMap { to ->
+                when (to) {
+                    Bank -> Unit
+                    Pot -> if (!state.settings.centrePot) refuse("This game has no centre pot.")
+                    is Account.Player -> other(me, to.id)
+                }
+                move(me.account, to, payment.amount, Reason.OTHER, note = note)
+            }
+        }
+        is PayFee -> {
+            val fee = board.fees.find { it.name == payment.name } ?: refuse("The board has no fee with that name.")
+            move(me.account, feesGoTo, fee.amount.toLong(), Reason.FEE, note = fee.name)
+        }
+        is PayRepairs -> {
+            if (payment.perHouse !in 0..MOST_MONEY || payment.perHotel !in 0..MOST_MONEY) refuse(AMOUNT_HELP)
+            val levels = state.ownedBy(me.id).values.map { it.level }
+            val total = levels.sumOf { if (it == Board.HOTEL) payment.perHotel else it * payment.perHouse }
+            if (total == 0L) refuse("There is nothing to repair.")
+            move(me.account, feesGoTo, total, Reason.REPAIRS)
+        }
+        is PayRent -> {
+            val property = property(payment.property)
+            val holding = state.holdings[property.id] ?: refuse("Nobody owns ${property.name}.")
+            if (holding.owner == me.id) refuse("You own ${property.name}.")
+            move(me.account, Account.Player(holding.owner), rent(property, holding, payment.dice, payment.card), Reason.RENT, property.id)
+        }
+    }
+
+    private val feesGoTo: Account get() = if (state.settings.centrePot) Pot else Bank
+
+    private fun rent(property: Property, holding: Holding, dice: Int?, card: Boolean): Long {
+        if (holding.mortgaged) refuse("${property.name} is mortgaged, so there is no rent.")
+        val group = property.group.count { state.holdings[it]?.owner == holding.owner }
+        return when (property.kind) {
+            Property.Kind.STREET -> {
+                if (card) refuse("Cards only change the rent for transport and utilities.")
+                val rent = property.rents[holding.level].toLong()
+                if (holding.level == 0 && group == property.group.size) rent * board.fullSetMultiplier else rent
+            }
+            Property.Kind.TRANSPORT -> property.rents[group - 1].toLong() * if (card) 2 else 1
+            Property.Kind.UTILITY -> {
+                if (dice == null || dice !in 2..12) refuse("Enter the dice total, from 2 to 12.")
+                dice.toLong() * if (card) property.rents.last() else property.rents[group - 1]
+            }
+        }
+    }
+
+    // Asking other players for money
+
+    private fun chargeRent(me: Player, action: ChargeRent): List<Event> {
+        val property = property(action.property)
+        val amount = rent(property, holding(me, property), action.dice, action.card)
+        val payer = other(me, action.from)
+        return listOf(newRequest(me, Ask.OfPlayer(payer.id, amount, Reason.RENT, property.id)))
+    }
+
+    private fun askForMoney(me: Player, action: AskForMoney): List<Event> {
+        checkAmount(action.amount)
+        if (action.from.isEmpty() || action.from.toSet().size != action.from.size) refuse("Choose each player to ask once.")
+        val note = checkNote(action.note)
+        return action.from.mapIndexed { index, id ->
+            newRequest(me, Ask.OfPlayer(other(me, id).id, action.amount, Reason.OTHER, note = note), number = state.nextRequest + index)
+        }
+    }
+
+    private fun newRequest(me: Player, ask: Ask, warnings: List<String> = emptyList(), number: Int = state.nextRequest): RequestMade {
+        if (state.requests.any { it.by == me.id && it.ask == ask }) refuse("You are already waiting for an answer to that.")
+        return RequestMade(Request(number, me.id, ask, warnings))
+    }
+
+    private fun approve(request: Request): List<Event> {
+        checkCanAnswer(request)
+        val asker = checkNotNull(state.player(request.by))
+        val events = when (val ask = request.ask) {
+            is Ask.OfBank -> {
+                // The game may have moved on since they asked, so check it all again.
+                val result = bank(asker, ask.action)
+                warnUnlessOverridden(result.warnings - request.warnings.toSet())
+                result.events
+            }
+            is Ask.OfPlayer -> {
+                val payer = checkNotNull(state.player(ask.from))
+                move(payer.account, asker.account, ask.amount, ask.reason, ask.property, ask.note).also { afford(payer, it) }
+            }
+        }
+        return events + RequestClosed(request.id, Outcome.APPROVED)
+    }
+
+    private fun decline(request: Request): List<Event> {
+        checkCanAnswer(request)
+        return listOf(RequestClosed(request.id, Outcome.DECLINED))
+    }
+
+    private fun withdraw(me: Player, request: Request): List<Event> {
+        if (request.by != me.id) refuse("Only the player who asked can take it back.")
+        return listOf(RequestClosed(request.id, Outcome.WITHDRAWN))
+    }
+
+    private fun checkCanAnswer(request: Request) {
+        when (val ask = request.ask) {
+            is Ask.OfBank -> if (command.by != state.banker) refuse("Only the banker can answer that.")
+            is Ask.OfPlayer -> if (command.by != ask.from) refuse("Only ${name(ask.from)} can answer that.")
+        }
+    }
+
+    // Everything else
+
+    private fun useReleaseCard(me: Player): List<Event> {
+        if (me.releaseCards == 0) refuse("You have no release card.")
+        return listOf(ReleaseCardsMoved(me.id, null, 1))
+    }
+
+    private fun goBankrupt(me: Player, debt: Debt): List<Event> {
+        val owed = when (debt) {
+            is Debt.Owed -> {
+                // Otherwise a player could invent a debt to hand everything to a friend.
+                if ((debt.payment as? Pay)?.to?.any { it is Account.Player } == true) refuse("Ask them to send you a bill first.")
+                payments(me, debt.payment)
+            }
+            is Debt.Bill -> {
+                val request = request(debt.request)
+                val ask = request.ask as? Ask.OfPlayer
+                if (ask?.from != me.id) refuse("That bill is not yours.")
+                move(me.account, Account.Player(request.by), ask.amount, ask.reason)
+            }
+        }
+        val owedTo = owed.map { it.to }.distinct().singleOrNull() ?: refuse("Pay each person separately first.")
+        val total = owed.sumOf { it.amount }
+        val worth = me.cash + state.couldRaise(me.id)
+        if (worth >= total) refuse("You can still pay this. You have ${me.cash} and could raise ${state.couldRaise(me.id)}.")
+
+        val heir = (owedTo as? Account.Player)?.id
+        val estate = state.ownedBy(me.id).flatMap { (property, holding) ->
+            if (heir != null) return@flatMap listOf(PropertyMoved(property, me.id, heir))
+            buildList<Event> {
+                if (holding.level > 0) add(LevelChanged(property, holding.level, 0))
+                if (holding.mortgaged) add(MortgageChanged(property, false))
+                add(PropertyMoved(property, me.id, null))
+            }
+        }
+        val involved = state.requests.filter { it.by == me.id || (it.ask as? Ask.OfPlayer)?.from == me.id }
+        val left = state.players.filter { !it.out && it.id != me.id }
+        return buildList {
+            addAll(move(me.account, if (heir != null) owedTo else Bank, me.cash, Reason.BANKRUPTCY))
+            addAll(estate)
+            if (me.releaseCards > 0) add(ReleaseCardsMoved(me.id, heir, me.releaseCards))
+            involved.forEach { add(RequestClosed(it.id, Outcome.CANCELLED)) }
+            add(PlayerOut(me.id, owedTo))
+            if (left.size == 1) add(GameWon(left.single().id))
+        }
+    }
+
+    // Checks shared by the rules above
+
+    private val Player.account get() = Account.Player(id)
+
+    private fun move(from: Account, to: Account, amount: Long, reason: Reason, property: String? = null, note: String = "") =
+        if (amount == 0L) emptyList() else listOf(MoneyMoved(from, to, amount, reason, property, note))
+
+    private fun afford(player: Player, payments: List<MoneyMoved>) {
+        val total = payments.sumOf { it.amount }
+        if (total <= player.cash) return
+        if (player.id != command.by) refuse("${player.name} does not have enough money for that now.")
+        throw Stopped(Decision.CannotPay(total, player.cash, state.couldRaise(player.id)))
+    }
+
+    private fun property(id: String): Property = board.properties[id] ?: refuse("The board has no property called $id.")
+
+    private fun holding(player: Player, property: Property): Holding =
+        state.holdings[property.id]?.takeIf { it.owner == player.id } ?: refuse("${player.name} does not own ${property.name}.")
+
+    private fun other(me: Player, id: PlayerId): Player {
+        val player = state.player(id) ?: refuse("That player is not in this game.")
+        if (player.id == me.id) refuse("Choose someone other than yourself.")
+        if (player.out) refuse("${player.name} is out of the game.")
+        return player
+    }
+
+    private fun request(id: Int): Request = state.requests.find { it.id == id } ?: refuse("That request has already been dealt with.")
+
+    private fun name(id: PlayerId) = state.player(id)?.name ?: id
+
+    private fun checkAmount(amount: Long) {
+        if (amount !in 1..MOST_MONEY) refuse(AMOUNT_HELP)
+    }
+
+    private fun checkNote(note: String): String {
+        if (note.length > LONGEST_NOTE) refuse("Keep the note under $LONGEST_NOTE letters.")
+        return note.trim()
+    }
+
+    private fun warnUnlessOverridden(warnings: List<String>) {
+        if (warnings.isNotEmpty() && !command.override) throw Stopped(Decision.Warned(warnings))
+    }
+
+    private fun refuse(reason: String): Nothing = throw Stopped(Decision.Refused(reason))
+
+    companion object {
+        const val MOST_MONEY = 1_000_000L
+        private const val AMOUNT_HELP = "Enter an amount from 1 to $MOST_MONEY."
+        private const val LONGEST_NOTE = 60
+        private const val LONGEST_ID = 64
+    }
+}

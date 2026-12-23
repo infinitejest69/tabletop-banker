@@ -55,6 +55,11 @@
       "minimum": 1,
       "description": "Rent on an empty street when its owner holds the whole set."
     },
+    "releaseCards": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "How many cards let a player leave jail. The usual number is 2."
+    },
     "sets": {
       "type": "array",
       "items": {

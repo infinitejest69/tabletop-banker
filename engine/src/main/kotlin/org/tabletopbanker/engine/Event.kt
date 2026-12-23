@@ -1,0 +1,75 @@
+package org.tabletopbanker.engine
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+/** One accepted command and what it changed. [at] is the host's clock, in milliseconds. */
+@Serializable
+data class Entry(val number: Int, val at: Long, val command: String, val by: PlayerId, val events: List<Event>)
+
+/** Something that happened. Replaying every event, in order, gives the state of the game. */
+@Serializable
+sealed interface Event
+
+@Serializable
+@SerialName("game-started")
+data class GameStarted(
+    val board: Board,
+    val settings: Settings,
+    val players: List<NewPlayer>,
+    val banker: PlayerId,
+) : Event
+
+/** The only event that changes how much money anyone has. */
+@Serializable
+@SerialName("money-moved")
+data class MoneyMoved(
+    val from: Account,
+    val to: Account,
+    val amount: Long,
+    val reason: Reason,
+    val property: String? = null,
+    val note: String = "",
+) : Event
+
+/** Null means the bank. Buildings and mortgages stay with the property. */
+@Serializable
+@SerialName("property-moved")
+data class PropertyMoved(val property: String, val from: PlayerId?, val to: PlayerId?) : Event
+
+@Serializable
+@SerialName("level-changed")
+data class LevelChanged(val property: String, val from: Int, val to: Int) : Event
+
+@Serializable
+@SerialName("mortgage-changed")
+data class MortgageChanged(val property: String, val mortgaged: Boolean) : Event
+
+/** Null means the card is back in its pile. */
+@Serializable
+@SerialName("release-cards-moved")
+data class ReleaseCardsMoved(val from: PlayerId?, val to: PlayerId?, val count: Int) : Event
+
+@Serializable
+@SerialName("request-made")
+data class RequestMade(val request: Request) : Event
+
+@Serializable
+@SerialName("request-closed")
+data class RequestClosed(val request: Int, val outcome: Outcome) : Event
+
+@Serializable
+@SerialName("player-out")
+data class PlayerOut(val player: PlayerId, val owedTo: Account) : Event
+
+@Serializable
+@SerialName("game-won")
+data class GameWon(val player: PlayerId) : Event
+
+@Serializable
+enum class Outcome { APPROVED, DECLINED, WITHDRAWN, CANCELLED }
+
+@Serializable
+enum class Reason {
+    START, PAYDAY, FROM_BANK, POT, PURCHASE, RENT, BUILDING, SALE, MORTGAGE, MORTGAGE_PAID_OFF, FEE, REPAIRS, OTHER, BANKRUPTCY
+}
