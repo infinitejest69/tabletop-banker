@@ -1,0 +1,233 @@
+{
+  "$schema": "./board.schema.json",
+  "version": 1,
+  "name": "Saltmarsh Bay",
+  "currency": "£",
+  "startingCash": 1600,
+  "payday": 180,
+  "houses": 30,
+  "hotels": 10,
+  "fullSetMultiplier": 2,
+  "sets": [
+    {
+      "id": "slate",
+      "name": "Slate",
+      "color": "#5B6770",
+      "buildCost": 40,
+      "streets": [
+        {
+          "id": "pebble-row",
+          "name": "Pebble Row",
+          "price": 55,
+          "rents": [4, 20, 50, 115, 150, 180]
+        },
+        {
+          "id": "netmender-lane",
+          "name": "Netmender Lane",
+          "price": 70,
+          "rents": [5, 25, 65, 145, 185, 225]
+        }
+      ]
+    },
+    {
+      "id": "coral",
+      "name": "Coral",
+      "color": "#D9583B",
+      "buildCost": 55,
+      "streets": [
+        {
+          "id": "cockle-steps",
+          "name": "Cockle Steps",
+          "price": 95,
+          "rents": [7, 30, 90, 205, 260, 315]
+        },
+        {
+          "id": "lantern-alley",
+          "name": "Lantern Alley",
+          "price": 105,
+          "rents": [8, 35, 105, 230, 295, 360]
+        },
+        {
+          "id": "ropewalk-end",
+          "name": "Ropewalk End",
+          "price": 115,
+          "rents": [9, 40, 115, 260, 335, 405]
+        }
+      ]
+    },
+    {
+      "id": "moss",
+      "name": "Moss",
+      "color": "#4F7A3A",
+      "buildCost": 80,
+      "streets": [
+        {
+          "id": "orchard-dip",
+          "name": "Orchard Dip",
+          "price": 135,
+          "rents": [10, 45, 130, 290, 370, 450]
+        },
+        {
+          "id": "windmill-rise",
+          "name": "Windmill Rise",
+          "price": 145,
+          "rents": [11, 50, 145, 320, 405, 495]
+        },
+        {
+          "id": "hedgerow-close",
+          "name": "Hedgerow Close",
+          "price": 160,
+          "rents": [12, 55, 155, 350, 445, 540]
+        }
+      ]
+    },
+    {
+      "id": "plum",
+      "name": "Plum",
+      "color": "#7A3F76",
+      "buildCost": 105,
+      "streets": [
+        {
+          "id": "clockmaker-yard",
+          "name": "Clockmaker Yard",
+          "price": 175,
+          "rents": [13, 60, 170, 375, 480, 585]
+        },
+        {
+          "id": "inkwell-passage",
+          "name": "Inkwell Passage",
+          "price": 190,
+          "rents": [14, 65, 180, 405, 520, 630]
+        },
+        {
+          "id": "foundry-bank",
+          "name": "Foundry Bank",
+          "price": 205,
+          "rents": [15, 70, 195, 435, 555, 675]
+        }
+      ]
+    },
+    {
+      "id": "amber",
+      "name": "Amber",
+      "color": "#E0A100",
+      "buildCost": 130,
+      "streets": [
+        {
+          "id": "saffron-market",
+          "name": "Saffron Market",
+          "price": 225,
+          "rents": [17, 80, 220, 495, 630, 765]
+        },
+        {
+          "id": "copperbeech-avenue",
+          "name": "Copperbeech Avenue",
+          "price": 235,
+          "rents": [18, 85, 235, 520, 665, 810]
+        },
+        {
+          "id": "tollhouse-square",
+          "name": "Tollhouse Square",
+          "price": 250,
+          "rents": [19, 85, 245, 550, 705, 855]
+        }
+      ]
+    },
+    {
+      "id": "lagoon",
+      "name": "Lagoon",
+      "color": "#12808A",
+      "buildCost": 160,
+      "streets": [
+        {
+          "id": "gull-terrace",
+          "name": "Gull Terrace",
+          "price": 270,
+          "rents": [20, 90, 260, 580, 740, 900]
+        },
+        {
+          "id": "boathouse-parade",
+          "name": "Boathouse Parade",
+          "price": 285,
+          "rents": [21, 95, 275, 610, 775, 945]
+        },
+        {
+          "id": "tidepool-crescent",
+          "name": "Tidepool Crescent",
+          "price": 300,
+          "rents": [22, 100, 285, 640, 815, 990]
+        }
+      ]
+    },
+    {
+      "id": "midnight",
+      "name": "Midnight",
+      "color": "#27306B",
+      "buildCost": 195,
+      "streets": [
+        {
+          "id": "observatory-hill",
+          "name": "Observatory Hill",
+          "price": 345,
+          "rents": [26, 120, 340, 755, 960, 1170]
+        },
+        {
+          "id": "beacon-point",
+          "name": "Beacon Point",
+          "price": 390,
+          "rents": [29, 135, 375, 840, 1075, 1305]
+        }
+      ]
+    }
+  ],
+  "transport": {
+    "price": 190,
+    "rents": [30, 65, 120, 210],
+    "places": [
+      {
+        "id": "north-ferry",
+        "name": "North Ferry"
+      },
+      {
+        "id": "hill-tramway",
+        "name": "Hill Tramway"
+      },
+      {
+        "id": "bay-lightship",
+        "name": "Bay Lightship"
+      },
+      {
+        "id": "marsh-airfield",
+        "name": "Marsh Airfield"
+      }
+    ]
+  },
+  "utilities": {
+    "price": 140,
+    "diceMultipliers": [5, 11],
+    "places": [
+      {
+        "id": "tidal-power",
+        "name": "Tidal Power"
+      },
+      {
+        "id": "bay-broadband",
+        "name": "Bay Broadband"
+      }
+    ]
+  },
+  "fees": [
+    {
+      "name": "Leave jail",
+      "amount": 60
+    },
+    {
+      "name": "Harbour dues",
+      "amount": 150
+    },
+    {
+      "name": "Luxury levy",
+      "amount": 90
+    }
+  ]
+}

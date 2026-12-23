@@ -2,7 +2,17 @@
 
 An Android app that replaces the paper money in property-trading board games. You keep the board, dice and pieces. The app handles the cash, the property records and the sums.
 
-**Status: planning.** There is no app to install yet. The [build plan](docs/PLAN.md) describes what is being built and in what order.
+**Status: early development.** So far the app only has a connection test, which shows the same counter on every phone. The [build plan](docs/PLAN.md) describes what comes next.
+
+## Install
+
+Only the host needs the app. Everyone else joins in their browser, on Android or iPhone.
+
+Scan this with the Android phone that will host, then open the file it downloads. Android will ask you to allow installs from your browser.
+
+<img src="docs/install-qr.png" width="200" alt="QR code that downloads the newest version of the app">
+
+You can also get it from the [releases page](https://github.com/infinitejest69/tabletop-banker/releases/latest). The code and link start working when the first version is released. The app has a **Share the app** button that shows the same code.
 
 ## What it will do
 
@@ -16,11 +26,25 @@ An Android app that replaces the paper money in property-trading board games. Yo
 
 ## How it works
 
-One Android phone hosts the game over your wifi. Other Android phones join through the app, and iPhones join through a web page. There are no accounts, and your game stays on your own network.
+One Android phone hosts the game over your wifi. Other players scan a code on the host's screen and play in their browser. There are no accounts, and your game stays on your own network.
 
 ## Boards
 
 The app will come with an original board. You can also enter the names, prices and rents of a board you own. Boards you enter stay on your devices.
+
+## Build it yourself
+
+You need JDK 17 or later, Node 24 or later, and the Android SDK with `ANDROID_HOME` set.
+
+```bash
+./gradlew :app:assembleDebug
+```
+
+To try it on a computer without a phone, build the web client and start the host, then open http://localhost:8080:
+
+```bash
+(cd web && npm ci && npm run build) && ./gradlew :server:devServer
+```
 
 ## Contributing
 

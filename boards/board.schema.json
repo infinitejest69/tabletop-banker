@@ -1,0 +1,233 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Tabletop Banker board",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "name",
+    "currency",
+    "startingCash",
+    "payday",
+    "houses",
+    "hotels",
+    "fullSetMultiplier",
+    "sets",
+    "transport",
+    "utilities"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "version": {
+      "const": 1
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "currency": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 3
+    },
+    "startingCash": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "payday": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "houses": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "How many houses the bank has."
+    },
+    "hotels": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "How many hotels the bank has."
+    },
+    "fullSetMultiplier": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Rent on an empty street when its owner holds the whole set."
+    },
+    "sets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "color",
+          "buildCost",
+          "streets"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9-]+$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "color": {
+            "type": "string",
+            "pattern": "^#[0-9A-Fa-f]{6}$"
+          },
+          "buildCost": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "streets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "name",
+                "price",
+                "rents"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9-]+$"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "price": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "rents": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "minItems": 6,
+                  "maxItems": 6,
+                  "description": "No buildings, one to four houses, then a hotel."
+                }
+              }
+            },
+            "minItems": 1
+          }
+        }
+      },
+      "minItems": 1
+    },
+    "transport": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "price",
+        "rents",
+        "places"
+      ],
+      "properties": {
+        "price": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "rents": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "minItems": 1,
+          "description": "Rent when the owner holds one place, two places, and so on."
+        },
+        "places": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/place"
+          },
+          "minItems": 1
+        }
+      }
+    },
+    "utilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "price",
+        "diceMultipliers",
+        "places"
+      ],
+      "properties": {
+        "price": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "diceMultipliers": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "minItems": 1,
+          "description": "Times the dice total, when the owner holds one place, two places, and so on."
+        },
+        "places": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/place"
+          },
+          "minItems": 1
+        }
+      }
+    },
+    "fees": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "amount"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "amount": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "place": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

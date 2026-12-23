@@ -1,0 +1,94 @@
+:root {
+  --sun: #f7c843;
+  --ink: #1d1a3d;
+  --blue: #3b34c9;
+  --alert: #8a1c2b;
+  color-scheme: light;
+  font-family: system-ui, sans-serif;
+  font-size: 112.5%;
+  line-height: 1.45;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: var(--sun);
+  color: var(--ink);
+  overflow-wrap: break-word;
+}
+
+main {
+  max-width: 26rem;
+  margin: 0 auto;
+  padding: max(1.5rem, env(safe-area-inset-top)) max(1.25rem, env(safe-area-inset-right))
+    max(1.5rem, env(safe-area-inset-bottom)) max(1.25rem, env(safe-area-inset-left));
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.5rem;
+  line-height: 1.2;
+}
+
+p {
+  margin: 0.5rem 0 0;
+  text-wrap: pretty;
+}
+
+a {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.count {
+  display: block;
+  margin: 1rem 0;
+  font-size: clamp(5rem, 34vw, 9rem);
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.buttons {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 0.75rem;
+}
+
+button {
+  min-height: 3.5rem;
+  border: 0;
+  border-radius: 1rem;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 700;
+  touch-action: manipulation;
+}
+
+button.main {
+  background: var(--blue);
+  color: #fff;
+}
+
+button:focus-visible,
+a:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.status {
+  margin-top: 1.25rem;
+  font-weight: 600;
+}
+
+.status.off {
+  padding: 0.75rem 1rem;
+  border-radius: 0.75rem;
+  background: var(--alert);
+  color: #fff;
+}
