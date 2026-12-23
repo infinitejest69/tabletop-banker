@@ -1,10 +1,13 @@
 import { useRef, useState } from "preact/hooks";
 import { AuctionPanel, AuctionResult } from "./Auction";
 import { BuySheet } from "./BuySheet";
+import { Ending, TimeLeft } from "./Ending";
+import { Backup } from "./Lobby";
 import { PaySheet, type Direction } from "./PaySheet";
 import { Portfolio } from "./Portfolio";
 import type { Group } from "./property";
 import { Rent } from "./Rent";
+import { Results } from "./Results";
 import type { Action, Board, Body, Line, Request, Seat, SeatId, Table } from "./protocol";
 import { Sheet } from "./Sheet";
 import { NEW_TRADE, TradeSheet } from "./TradeSheet";
@@ -137,6 +140,7 @@ function Game(props: Props & { me: Seat; mine: Seat[]; pick: (seat: SeatId) => v
                 {table.winner === me.id ? "You won the game!" : `${words.name(table.winner)} won the game.`}
               </p>
             )}
+            {table.endsIn !== null && <TimeLeft left={table.endsIn} />}
             {me.out && !table.winner && <p class="strong">You are out of the game.</p>}
           </div>
         </div>
@@ -172,6 +176,9 @@ function Game(props: Props & { me: Seat; mine: Seat[]; pick: (seat: SeatId) => v
       )}
       {page === "account" && (
         <main class="game">
+          {table.winner && table.statistics && (
+            <Results key={me.id} table={table} statistics={table.statistics} words={words} me={me.id} />
+          )}
           {playing && (
             <div class="actions">
               {table.settings.payday > 0 && (
@@ -470,6 +477,7 @@ function Bank(props: Props & { act: Act; forBank: Request[]; toAnswer: Request[]
                     Let another phone play as {seat.name}
                   </button>
                 )}
+                {table.host && !table.winner && <Backup seat={seat} send={send} />}
               </span>
               <span class="figures">
                 <strong>{seat.cash === null ? "Private" : words.money(seat.cash)}</strong>
@@ -478,6 +486,8 @@ function Bank(props: Props & { act: Act; forBank: Request[]; toAnswer: Request[]
           ))}
         </ul>
       </section>
+
+      <Ending table={table} words={words} act={act} />
 
       <section>
         <h2>Bank payments</h2>

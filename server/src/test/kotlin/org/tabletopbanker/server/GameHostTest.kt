@@ -149,7 +149,8 @@ class GameHostTest {
                 }
             }
         }
-        assertEquals(60, accepted.max())
+        // Nobody can raise their own bid, so the last amounts are sometimes refused for everyone.
+        val highest = accepted.max()
         assertEquals(accepted.size, accepted.toSet().size, "Two players won the same bid.")
         now += 60_000
         val ends = phones.map { phone ->
@@ -158,10 +159,10 @@ class GameHostTest {
             view!!
         }
         val end = ends.map { it.lastAuction }.toSet().single()!!
-        assertEquals(60, end.amount)
+        assertEquals(highest, end.amount)
         for (view in ends) {
             assertEquals(end.winner, view.holdings["pebble-row"]?.owner)
-            assertEquals(view.seats.map { if (it.id == end.winner) 1540L else 1600L }, view.seats.map { it.cash })
+            assertEquals(view.seats.map { if (it.id == end.winner) 1600L - highest else 1600L }, view.seats.map { it.cash })
         }
     }
 

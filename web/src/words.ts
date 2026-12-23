@@ -116,6 +116,10 @@ export class Words {
         return `Buy ${this.priced(action.property, (one) => one.price)}`;
       case "set-level":
         return `${action.level === 0 ? "Sell all buildings" : builtText(action.level)} on ${action.streets.map((id) => this.property(id)).join(", ")}`;
+      case "leave-game":
+        return `${this.name(action.player)} leaves the game. ${action.auction ? "Their property is auctioned" : "Their property goes back to the bank"}`;
+      case "end-game":
+        return "End the game now. Whoever is worth the most wins";
       case "start-auction":
         return `Auction ${this.property(action.property)}`;
       case "mortgage":
@@ -150,6 +154,7 @@ const REASONS: Record<Reason, string> = {
   BANKRUPTCY: "Bankruptcy",
   TRADE: "Trade",
   UNDO: "Undone",
+  LEFT: "Left the game",
 };
 
 /** Reads a typed amount. Returns 0 when it is not a whole number the bank accepts. */

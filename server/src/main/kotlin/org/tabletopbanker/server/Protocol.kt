@@ -11,6 +11,7 @@ import org.tabletopbanker.engine.Holding
 import org.tabletopbanker.engine.Reason
 import org.tabletopbanker.engine.Request
 import org.tabletopbanker.engine.Settings
+import org.tabletopbanker.engine.Statistics
 
 /** The messages between phones and the host. web/src/protocol.ts has the same shapes. */
 val protocol = Json {
@@ -58,6 +59,24 @@ sealed interface Body {
     @Serializable
     @SerialName("claim")
     data class Claim(val seat: String) : Body
+
+    /** The host lets the phone that plays for [seat] keep a copy of the game, so it can take over. */
+    @Serializable
+    @SerialName("keep-copy")
+    data class KeepCopy(val seat: String, val keep: Boolean) : Body
+
+    /** Saves a board on the host's phone and picks it. This is text, so the host can say what is wrong with it. */
+    @Serializable
+    @SerialName("save-board")
+    data class SaveBoard(val text: String) : Body
+
+    @Serializable
+    @SerialName("use-board")
+    data class UseBoard(val name: String) : Body
+
+    @Serializable
+    @SerialName("delete-board")
+    data class DeleteBoard(val name: String) : Body
 
     /** Back to the lobby with the same players, once the game is over. */
     @Serializable
@@ -110,6 +129,17 @@ sealed interface Update {
         val auctionQueue: List<String>,
         val lastAuction: AuctionEnded?,
         val winner: String?,
+        val statistics: Statistics?,
+        /** Milliseconds until the game ends by itself. */
+        val endsIn: Long?,
+        /** The game this is, so a phone that lost the host can recognise it elsewhere. */
+        val game: GameTag?,
+        /** Phones that keep a copy, and may take over. */
+        val keepers: List<String>,
+        /** Another phone runs the game now, at this address. */
+        val movedTo: String?,
+        /** The boards to choose from. Only the host sees them, before the game. */
+        val boards: List<String>,
     ) : Update
 }
 
@@ -130,6 +160,9 @@ data class SeatView(
     val cash: Long?,
     val releaseCards: Int,
     val out: Boolean,
+    /** Their phone could keep a copy of the game, because it uses the app. */
+    val canKeep: Boolean,
+    val keeps: Boolean,
 )
 
 /**

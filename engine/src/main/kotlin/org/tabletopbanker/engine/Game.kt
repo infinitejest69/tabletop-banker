@@ -49,6 +49,9 @@ class Game private constructor(entries: List<Entry>) {
 
     /** Ends the auction once its time is up. The host calls this often, and it returns null when there is nothing to do. */
     fun settle(at: Long): Entry? {
+        val timeUp = state.winner == null && state.endsAt.let { it != null && at >= it }
+        // An auction that is already running finishes first.
+        if (state.auction == null && timeUp) return hostDid(at) { add(GameWon(state.richest())) }
         val auction = state.auction?.takeIf { at >= it.endsAt } ?: return null
         val bidder = auction.bidder
         return hostDid(at) {
@@ -57,14 +60,25 @@ class Game private constructor(entries: List<Entry>) {
                 add(PropertyMoved(auction.property, null, bidder))
             }
             add(AuctionEnded(auction.property, bidder, auction.bid))
-            state.auctionQueue.firstOrNull()?.let { add(AuctionStarted(it, at + AUCTION_MS)) }
+            if (!timeUp) state.auctionQueue.firstOrNull()?.let { add(AuctionStarted(it, at + AUCTION_MS)) }
         }
     }
 
-    /** After the host was away, a running auction gets a fresh clock, so nobody loses it unseen. */
+    /** After the host was away, a running auction gets a fresh clock, and a timed game gets the lost time back. */
     fun carryOn(at: Long): Entry? {
-        val auction = state.auction ?: return null
-        return hostDid(at) { add(AuctionStarted(auction.property, at + AUCTION_MS)) }
+        if (state.winner != null) return null
+        val away = at - entries.last().at
+        val events = listOfNotNull(
+            state.auction?.let { AuctionStarted(it.property, at + AUCTION_MS) },
+            state.endsAt?.takeIf { away > 0 }?.let { EndMoved(it + away) },
+        )
+        return if (events.isEmpty()) null else hostDid(at) { addAll(events) }
+    }
+
+    /** Another phone, where [banker] plays, runs the game from its copy because the host has gone. */
+    fun takeOver(banker: PlayerId, at: Long, host: String = ""): Entry = hostDid(at) {
+        add(HostChanged(state.term + 1, host))
+        if (banker != state.banker) addAll(state.newBanker(banker))
     }
 
     private fun hostDid(at: Long, events: MutableList<Event>.() -> Unit): Entry =
@@ -85,7 +99,7 @@ class Game private constructor(entries: List<Entry>) {
     companion object {
         const val START = "start"
 
-        fun start(board: Board, settings: Settings, players: List<NewPlayer>, banker: PlayerId, at: Long): Game {
+        fun start(board: Board, settings: Settings, players: List<NewPlayer>, banker: PlayerId, at: Long, id: String = ""): Game {
             val problems = board.problems()
             require(problems.isEmpty()) { problems.joinToString("\n") }
             require(players.size in 2..MOST_PLAYERS) { "A game needs 2 to $MOST_PLAYERS players." }
@@ -96,7 +110,9 @@ class Game private constructor(entries: List<Entry>) {
             require(settings.startingCash in 1..Rules.MOST_MONEY) { "Starting cash must be from 1 to ${Rules.MOST_MONEY}." }
             require(settings.payday in 0..Rules.MOST_MONEY) { "Payday must be from 0 to ${Rules.MOST_MONEY}." }
 
-            val events = listOf(GameStarted(board, settings, players, banker)) + players.map {
+            require(settings.minutes == null || settings.minutes in MINUTES) { "A timed game lasts from ${MINUTES.first} to ${MINUTES.last} minutes." }
+
+            val events = listOf(GameStarted(board, settings, players, banker, id, settings.minutes?.let { at + it * 60_000L })) + players.map {
                 MoneyMoved(Account.Bank, Account.Player(it.id), settings.startingCash, Reason.START)
             }
             return Game(listOf(Entry(0, at, START, banker, events)))
@@ -105,6 +121,7 @@ class Game private constructor(entries: List<Entry>) {
         /** Rebuilds a game from its [log], for example after a restart. */
         fun replay(log: List<Entry>): Game = Game(log)
 
+        val MINUTES = 10..1440
         internal const val AUCTION_MS = 20_000L
 
         /** A bid always leaves at least this long to answer it. */

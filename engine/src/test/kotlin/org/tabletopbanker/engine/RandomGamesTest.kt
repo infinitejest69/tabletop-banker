@@ -33,7 +33,7 @@ class RandomGamesTest {
             CollectPayday::class, CollectFromBank::class, CollectPot::class, KeepReleaseCard::class, Buy::class, SetLevel::class,
             Mortgage::class, PayOffMortgage::class, Pay::class, PayFee::class, PayRepairs::class, PayRent::class, ChargeRent::class,
             AskForMoney::class, UseReleaseCard::class, Approve::class, Decline::class, Withdraw::class, GoBankrupt::class,
-            StartAuction::class, Bid::class, OfferTrade::class, Undo::class,
+            LeaveGame::class, EndGame::class, HandOverBank::class, StartAuction::class, Bid::class, OfferTrade::class, Undo::class,
         )
         for (action in all) assertTrue(accepted.getOrDefault(action, 0) >= 100, "${action.simpleName}: ${accepted[action]}")
         println("$auctionsWon auctions won, $trades trades for cash, $undone undone")
@@ -73,6 +73,7 @@ class RandomGamesTest {
         }
         if (game.state.winner != null) finished++
         assertEquals(game.state, Game.replay(game.log).state)
+        if (saved) assertEquals(ids.toSet(), Statistics.of(game.log).standings.map { it.player }.toSet())
         if (saved) assertEquals(game.log, Json.decodeFromString<List<Entry>>(Json.encodeToString(game.log)))
     }
 
@@ -113,7 +114,8 @@ class RandomGamesTest {
         val forSale = state.auctionQueue + listOfNotNull(state.auction?.property)
         assertTrue(forSale.none { it in state.holdings } && forSale.toSet().size == forSale.size, "$forSale")
         val left = state.players.filter { !it.out }
-        assertEquals(if (left.size == 1) left.single().id else null, state.winner)
+        if (left.size == 1) assertEquals(left.single().id, state.winner)
+        if (state.winner != null) assertTrue(left.any { it.id == state.winner } && state.requests.isEmpty())
     }
 
     private fun action(random: Random, state: GameState, ids: List<PlayerId>, by: PlayerId, entries: Int): Action {
@@ -144,6 +146,11 @@ class RandomGamesTest {
             state.ownedBy(owner).keys.shuffled(random).take(random.nextInt(0, 3)),
             if (random.nextInt(6) == 0) 1 else 0,
         )
+        when (random.nextInt(600)) {
+            0 -> return LeaveGame(someone, random.nextBoolean())
+            1 -> return EndGame
+            2, 3 -> return HandOverBank(someone)
+        }
         return when (random.nextInt(32)) {
             24 -> StartAuction(properties.random(random))
             25, 26 -> state.auction?.let { Bid(it.property, it.bid + amount / 4) } ?: Bid(property, amount)

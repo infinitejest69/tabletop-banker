@@ -11,15 +11,19 @@ import org.tabletopbanker.engine.Decision
 import org.tabletopbanker.engine.Entry
 import org.tabletopbanker.engine.Game
 import org.tabletopbanker.engine.GameStarted
+import org.tabletopbanker.engine.GameWon
 import org.tabletopbanker.engine.MoneyMoved
 import org.tabletopbanker.engine.NewPlayer
+import org.tabletopbanker.engine.PlayerLeft
 import org.tabletopbanker.engine.PlayerOut
 import org.tabletopbanker.engine.PropertyMoved
 import org.tabletopbanker.engine.Reason
 import org.tabletopbanker.engine.ReleaseCardsMoved
 import org.tabletopbanker.engine.Settings
+import org.tabletopbanker.engine.Statistics
 import org.tabletopbanker.engine.Undone
 import java.io.IOException
+import java.util.UUID
 
 /**
  * The players around one table, from the lobby to the end of the game. It decides which phone may
@@ -32,13 +36,14 @@ class Table(
     private val store: GameStore? = null,
     /** Begins with the game in [store], if there is one. */
     carryOn: Boolean = true,
+    private val shelf: BoardShelf? = null,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     var board: Board = board
         private set
 
-    /** [phone] is null after the host has freed the seat. */
-    private class Seat(val id: String, val name: String, var phone: String?)
+    /** [phone] is null after the host has freed the seat. [keeper] is its address, if it keeps a copy of the game. */
+    private class Seat(val id: String, val name: String, var phone: String?, var keeper: String? = null)
 
     /** Something in a statement. Property that changes hands without money has an amount of 0. */
     private class Payment(
@@ -57,6 +62,17 @@ class Table(
     private val payments = mutableListOf<Payment>()
     private val balances = mutableMapOf<Account, Long>()
     private val handled = mutableSetOf<String>()
+
+    /** Phones that use the app and asked for a copy, with their address and when they last asked. */
+    private val candidates = mutableMapOf<String, Pair<String, Long>>()
+    private var version = clock()
+    private var statistics: Statistics? = null
+    private var boards = shelf?.all().orEmpty()
+
+    /** Set once another phone runs a later version of this game. */
+    @Volatile
+    var movedTo: String? = null
+        private set
 
     /** Whether everything so far is in the store. */
     private var saved = true
@@ -86,7 +102,7 @@ class Table(
 
     /** Ends an auction when its time is up. Call it often. */
     fun tick() = synchronized(this) {
-        game?.settle(clock())?.let {
+        game?.takeIf { movedTo == null }?.settle(clock())?.let {
             keep(it)
             revision.value++
         }
@@ -102,6 +118,7 @@ class Table(
         tick()
         val body = message.body
         val result = when {
+            movedTo != null -> Result.Refused("Another phone runs this game now.")
             message.id.length !in 1..LONGEST_ID -> Result.Refused("That request has no usable id.")
             body is Body.Play -> play(phone, message.id, body)
             message.id in handled -> Result.Done
@@ -141,6 +158,7 @@ class Table(
                 !isHost -> "Only the host can change the settings."
                 game != null -> STARTED
                 body.settings.startingCash !in 1..MOST_CASH -> "Starting cash must be from 1 to $MOST_CASH."
+                body.settings.minutes.let { it != null && it !in Game.MINUTES } -> "A timed game lasts from 10 minutes to a day."
                 body.settings.payday !in 0..MOST_CASH -> "Payday must be from 0 to $MOST_CASH."
                 else -> null.also { settings = body.settings }
             }
@@ -151,8 +169,8 @@ class Table(
                 when {
                     !isHost -> "Only the host can do that."
                     seat == null -> "That player is not in this game."
-                    seat.id == game?.state?.banker -> "The banker has to stay on the host's phone."
-                    else -> null.also { seat.phone = null }.also { saveSeats() }
+                    seat.id == game?.state?.banker && seat.phone == hostPhone -> "${seat.name} runs the bank. Make someone else the banker first."
+                    else -> null.also { seat.phone = null }.also { seat.keeper = null }.also { saveSeats() }
                 }
             }
             is Body.Claim -> {
@@ -164,8 +182,93 @@ class Table(
                     else -> null.also { seat.phone = phone }.also { saveSeats() }
                 }
             }
+            is Body.KeepCopy -> {
+                val seat = seats.find { it.id == body.seat }
+                val address = candidates[seat?.phone]?.first
+                when {
+                    !isHost -> "Only the host can do that."
+                    seat == null -> "That player is not in this game."
+                    body.keep && address == null -> "${seat.name} has to join with the app first."
+                    else -> null.also { seat.keeper = address.takeIf { body.keep } }.also { saveSeats() }
+                }
+            }
+            is Body.SaveBoard -> changeBoard(isHost) {
+                val made = BoardShelf.read(body.text)
+                require(!made.name.equals(BUNDLED.name, ignoreCase = true)) { "${BUNDLED.name} comes with the app. Give yours another name." }
+                shelf?.save(made)
+                made
+            }
+            is Body.UseBoard -> changeBoard(isHost) {
+                requireNotNull((boards + BUNDLED).find { it.name == body.name }) { "That board is not on this phone." }
+            }
+            is Body.DeleteBoard -> changeBoard(isHost) {
+                shelf?.delete(body.name)
+                if (board.name == body.name) BUNDLED else board
+            }
             is Body.Play -> error("Handled by play.")
         }
+    }
+
+    private fun changeBoard(isHost: Boolean, pick: () -> Board): String? {
+        if (!isHost) return "Only the host can change the board."
+        if (game != null) return STARTED
+        val picked = try {
+            pick()
+        } catch (problem: IllegalArgumentException) {
+            return problem.message
+        } catch (_: IOException) {
+            return "The board could not be saved on this phone."
+        }
+        boards = shelf?.all().orEmpty()
+        if (picked != board) {
+            board = picked
+            settings = settings.copy(startingCash = picked.startingCash.toLong(), payday = picked.payday.toLong())
+        }
+        return null
+    }
+
+    /** What this phone runs, for phones that wonder where the game went. */
+    fun tag(): GameTag? = synchronized(this) { game?.state?.let(GameTag::of).takeIf { movedTo == null } }
+
+    /** The phones that may have taken over while this one was away. */
+    fun keepers(): List<String> = synchronized(this) { seats.mapNotNull { it.keeper }.distinct().map { "$it:${GameHost.PORT}" } }
+
+    /** Another phone runs a later version of this game at [address], so this one stops for good. */
+    fun stepDown(address: String) = synchronized(this) {
+        movedTo = address
+        try {
+            store?.retire()
+        } catch (_: IOException) {
+            // It would only be offered again, and then step down again.
+        }
+        revision.value++
+        Unit
+    }
+
+    /** Notes that [phone] at [address] can keep a copy. Returns whether the host allowed it to. */
+    fun mayCopy(phone: String, address: String): Boolean = synchronized(this) {
+        val isNew = !canKeep(phone)
+        candidates[phone] = address to clock()
+        val mine = seats.filter { it.phone == phone && it.keeper != null }
+        if (mine.any { it.keeper != address }) {
+            mine.forEach { it.keeper = address }
+            saveSeats()
+            revision.value++
+        }
+        if (isNew) revision.value++
+        game != null && movedTo == null && mine.isNotEmpty()
+    }
+
+    private fun canKeep(phone: String?) = candidates[phone]?.let { clock() - it.second < CANDIDATE_MS } ?: false
+
+    /** Everything after what the phone already has, or null if that is everything. */
+    fun news(id: String, term: Int, version: Long, from: Int): CopyNews? = synchronized(this) {
+        val game = game ?: return null
+        val tag = GameTag.of(game.state)
+        val same = tag.id == id && tag.term == term
+        if (same && version == this.version) return null
+        val start = if (same && from <= game.log.size) from else 0
+        CopyNews(tag, this.version, start, savedSeats(), game.log.drop(start))
     }
 
     private fun join(phone: String, name: String): String? = when {
@@ -181,7 +284,7 @@ class Table(
         if (game != null) return STARTED
         val banker = seats.find { it.phone == hostPhone } ?: return "Add yourself as a player first, because the host runs the bank."
         if (seats.size < 2) return "Wait for at least one more player."
-        game = Game.start(board, settings, seats.map { NewPlayer(it.id, it.name) }, banker.id, clock()).also { game ->
+        game = Game.start(board, settings, seats.map { NewPlayer(it.id, it.name) }, banker.id, clock(), UUID.randomUUID().toString()).also { game ->
             game.log.forEach(::remember)
         }
         saved = false
@@ -191,6 +294,7 @@ class Table(
 
     /** A full disk must not stop the game. The next change then tries to save all of it again. */
     private fun save(change: (GameStore) -> Unit) {
+        version++
         val store = store ?: return
         val log = game?.log ?: return
         saved = try {
@@ -205,6 +309,7 @@ class Table(
         if (!isHost) return "Only the host can start a new game."
         if (game?.state?.winner == null) return "This game is not over yet."
         game = null
+        statistics = null
         payments.clear()
         balances.clear()
         return null
@@ -215,20 +320,20 @@ class Table(
         game = replayed
         board = replayed.state.board
         settings = replayed.state.settings
-        saved.seats.mapTo(seats) { Seat(it.id, it.name, if (it.host) hostPhone else it.phone) }
+        saved.seats.mapTo(seats) { Seat(it.id, it.name, if (it.host) hostPhone else it.phone, it.keeper) }
         seatsMade = seats.maxOf { it.id.drop(1).toInt() }
         replayed.log.forEach(::remember)
         replayed.carryOn(clock())?.let(::keep)
     }
 
-    // The host's secret is new every time, so its seats are marked instead.
-    private fun savedSeats() = seats.map { SavedSeat(it.id, it.name, it.phone.takeIf { phone -> phone != hostPhone }, it.phone == hostPhone) }
+    private fun savedSeats() = seats.map { SavedSeat(it.id, it.name, it.phone, it.phone == hostPhone, it.keeper) }
 
     private fun saveSeats() = save { it.add(savedSeats()) }
 
     private fun remember(entry: Entry) {
+        if (entry.events.any { it is GameWon }) statistics = game?.let { Statistics.of(it.log) }
         val bankrupt = entry.events.any { it is PlayerOut }
-        val final = bankrupt || entry.events.any { it is GameStarted || it is Undone }
+        val final = bankrupt || entry.events.any { it is PlayerLeft } || entry.events.any { it is GameStarted || it is Undone }
         fun add(moved: MoneyMoved) {
             balances.merge(moved.from, -moved.amount, Long::plus)
             balances.merge(moved.to, moved.amount, Long::plus)
@@ -289,6 +394,8 @@ class Table(
                     cash = player?.cash?.takeIf { open || seat.id in mine },
                     releaseCards = player?.releaseCards ?: 0,
                     out = player?.out ?: false,
+                    canKeep = seat.phone != hostPhone && canKeep(seat.phone),
+                    keeps = seat.keeper != null,
                 )
             },
             pot = state?.pot ?: 0,
@@ -315,6 +422,12 @@ class Table(
             auctionQueue = state?.auctionQueue.orEmpty(),
             lastAuction = state?.lastAuction,
             winner = state?.winner,
+            statistics = statistics,
+            endsIn = state?.endsAt?.takeIf { state.winner == null }?.let { maxOf(0, it - clock()) },
+            game = state?.let(GameTag::of),
+            keepers = keepers(),
+            movedTo = movedTo,
+            boards = if (state == null && phone == hostPhone) (listOf(BUNDLED) + boards).map { it.name } else emptyList(),
         )
     }
 
@@ -322,6 +435,8 @@ class Table(
         asReversed().asSequence().filter(wanted).take(LINES).toList()
 
     private companion object {
+        val BUNDLED = Board.bundled()
+        const val CANDIDATE_MS = 20_000L
         const val MOST_PLAYERS = 12
         const val MOST_CASH = 1_000_000L
         const val LONGEST_NAME = 20

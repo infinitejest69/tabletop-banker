@@ -31,7 +31,7 @@ internal class Reversal(private val state: GameState, private val entry: Entry) 
     /** Why it cannot be undone, usually because something later depends on it. Null if it can. */
     fun problem(): String? {
         if (entry.number in state.undone) return "That has already been undone."
-        if (entry.events.any { it is GameStarted || it is PlayerOut || it is Undone } || affected.isEmpty()) return "That cannot be undone."
+        if (entry.events.any { it is GameStarted || it is PlayerOut || it is PlayerLeft || it is Undone } || affected.isEmpty()) return "That cannot be undone."
         affected.mapNotNull(state::player).find { it.out }?.let { return "${it.name} is out of the game." }
         propertyProblem()?.let { return it }
 

@@ -18,6 +18,10 @@ data class GameStarted(
     val settings: Settings,
     val players: List<NewPlayer>,
     val banker: PlayerId,
+    /** Tells copies of this game apart from other games. */
+    val id: String = "",
+    /** When the game ends by itself, on the host's clock. */
+    val endsAt: Long? = null,
 ) : Event
 
 /** The only event that changes how much money anyone has. */
@@ -90,6 +94,27 @@ data class AuctionEnded(val property: String, val winner: PlayerId?, val amount:
 data class PlayerOut(val player: PlayerId, val owedTo: Account) : Event
 
 @Serializable
+@SerialName("player-left")
+data class PlayerLeft(val player: PlayerId) : Event
+
+@Serializable
+@SerialName("banker-changed")
+data class BankerChanged(val player: PlayerId) : Event
+
+/**
+ * Another phone runs the game from here. The copy with the highest [term] is the real one. If two phones
+ * take over at the same moment, [host] decides between them.
+ */
+@Serializable
+@SerialName("host-changed")
+data class HostChanged(val term: Int, val host: String = "") : Event
+
+/** Time does not run while the game is put away. */
+@Serializable
+@SerialName("end-moved")
+data class EndMoved(val endsAt: Long) : Event
+
+@Serializable
 @SerialName("game-won")
 data class GameWon(val player: PlayerId) : Event
 
@@ -99,5 +124,5 @@ enum class Outcome { APPROVED, DECLINED, WITHDRAWN, CANCELLED, COUNTERED }
 @Serializable
 enum class Reason {
     START, PAYDAY, FROM_BANK, POT, PURCHASE, RENT, BUILDING, SALE, MORTGAGE, MORTGAGE_PAID_OFF, FEE, REPAIRS, OTHER, BANKRUPTCY,
-    TRADE, UNDO
+    TRADE, UNDO, LEFT
 }

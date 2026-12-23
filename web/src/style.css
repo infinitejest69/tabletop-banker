@@ -57,7 +57,9 @@ a {
 /* Controls */
 
 button,
-input {
+input,
+select,
+textarea {
   font: inherit;
   color: inherit;
 }
@@ -108,13 +110,16 @@ label {
   font-weight: 600;
 }
 
-input:not([type="checkbox"]) {
+input:not([type="checkbox"]),
+select,
+textarea {
   width: 100%;
   height: 3.25rem;
   padding: 0 0.875rem;
   border: 2px solid var(--ink);
   border-radius: 0.875rem;
   background: #fff;
+  font-weight: 400;
 }
 
 input.amount {
@@ -140,6 +145,9 @@ input.amount {
 
 button:focus-visible,
 input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible,
 a:focus-visible {
   outline: 3px solid var(--blue);
   outline-offset: 2px;
@@ -214,6 +222,18 @@ button[aria-pressed="true"] {
   padding: 0.625rem 0;
   border-bottom: 1px solid var(--soft);
   color: var(--quiet);
+}
+
+/* With large text, the figures move below the words instead of off the screen. */
+.list li,
+.opens > button.split {
+  flex-wrap: wrap;
+}
+
+.list li > :first-child,
+.opens > button > :first-child {
+  flex: 1 1 9rem;
+  min-width: 0;
 }
 
 .list li strong {
@@ -356,7 +376,7 @@ button[aria-pressed="true"] {
 
 main.game {
   padding-top: 1rem;
-  padding-bottom: 6rem;
+  padding-bottom: 7rem;
 }
 
 .pages {
@@ -365,9 +385,8 @@ main.game {
   right: 0;
   bottom: 0;
   left: 0;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 11rem));
-  grid-gap: 0.375rem;
+  display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   padding: 0.5rem 0.625rem;
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
@@ -376,6 +395,11 @@ main.game {
 }
 
 .pages button {
+  flex: 1 1 auto;
+  max-width: 11rem;
+  margin: 0 0.1875rem;
+  padding: 0.25rem 0.5rem;
+  white-space: nowrap;
   background: transparent;
   border-radius: 1.5625rem;
 }
@@ -392,6 +416,9 @@ main.game {
 .balance output {
   display: block;
   font-size: 3.25rem;
+  /* Even a million stays on one line. */
+  font-size: min(3.25rem, 14.5vw);
+  white-space: nowrap;
   font-weight: 800;
   line-height: 1.15;
 }
@@ -402,7 +429,7 @@ main.game {
 
 .actions {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
   grid-gap: 0.625rem;
   margin-top: 1rem;
 }
@@ -427,8 +454,18 @@ main.game {
   margin: 0 0 0.625rem;
 }
 
+.answers .row {
+  flex-wrap: wrap;
+  margin: -0.625rem 0 0 -0.625rem;
+}
+
+.answers .row > button {
+  flex: 1 1 auto;
+  padding: 0.25rem 0.5rem;
+  margin: 0.625rem 0 0 0.625rem;
+}
+
 .answers button {
-  flex: 1;
   background: rgba(0, 0, 0, 0.3);
 }
 
@@ -548,6 +585,7 @@ button.set[aria-pressed="true"] {
 }
 
 .deeds button {
+  flex-wrap: wrap;
   width: 100%;
   border-radius: 0;
   background: transparent;
@@ -618,7 +656,7 @@ button.set[aria-pressed="true"] {
 
 .halves {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr));
   grid-gap: 0.625rem;
 }
 
@@ -678,4 +716,166 @@ button.danger {
   justify-content: space-between;
   align-items: center;
   margin-bottom: 0.75rem;
+}
+
+textarea {
+  height: auto;
+  padding: 0.75rem 0.875rem;
+  font-size: 0.9375rem;
+}
+
+.lines {
+  white-space: pre-line;
+}
+
+.wide-chips {
+  grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+}
+
+/* Boards */
+
+.editor .label {
+  margin: 1.25rem 0 0.375rem;
+  font-weight: 600;
+}
+
+.editor .halves {
+  align-items: end;
+}
+
+.editor label input {
+  margin-top: 0.375rem;
+}
+
+.part {
+  margin-top: 0.625rem;
+  border-left: 0.75rem solid var(--soft);
+  border-radius: 1rem;
+  background: #f3f2f9;
+}
+
+.part > div {
+  padding: 0 1rem 1rem;
+}
+
+summary {
+  padding: 0.875rem 1rem;
+  cursor: pointer;
+}
+
+fieldset {
+  min-width: 0;
+  margin: 1.25rem 0 0;
+  padding: 0 0 1.25rem;
+  border: 0;
+  border-bottom: 1px solid #cbc8dd;
+}
+
+fieldset .small {
+  margin-top: 1rem;
+}
+
+legend {
+  padding: 0;
+  font-size: 1.0625rem;
+  font-weight: 700;
+}
+
+fieldset label {
+  margin-top: 0.75rem;
+}
+
+.colors {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(3rem, 1fr));
+  grid-gap: 0.75rem;
+}
+
+.colors button {
+  padding: 0;
+}
+
+.colors button[aria-pressed="true"] {
+  box-shadow: 0 0 0 3px #f3f2f9, 0 0 0 6px var(--ink);
+}
+
+/* Results */
+
+.worth {
+  margin: 0.75rem 0;
+}
+
+.worth .reading {
+  margin: 0;
+}
+
+.worth svg {
+  display: block;
+  touch-action: pan-y;
+}
+
+.worth text {
+  fill: var(--quiet);
+  font-size: 13px;
+}
+
+.worth .grid {
+  stroke: var(--soft);
+}
+
+.worth .cross {
+  stroke: var(--quiet);
+}
+
+.worth polyline {
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.worth .other {
+  stroke: #b4b1c9;
+}
+
+.worth .chosen {
+  stroke: var(--blue);
+}
+
+.worth circle {
+  fill: var(--blue);
+  stroke: #fff;
+  stroke-width: 2;
+}
+
+.worth summary {
+  padding: 0.875rem 0;
+  font-weight: 600;
+}
+
+.scroll {
+  overflow-x: auto;
+}
+
+.earners li {
+  margin-top: 0.75rem;
+}
+
+.earners .bar {
+  display: flex;
+  align-items: center;
+  margin-top: 0.25rem;
+  /* Leaves room for the amount after the longest bar. */
+  padding-right: 6rem;
+}
+
+.earners i {
+  flex: none;
+  height: 1.125rem;
+  border-radius: 0 4px 4px 0;
+  background: var(--blue);
+}
+
+.earners .bar strong {
+  margin-left: 0.5rem;
 }

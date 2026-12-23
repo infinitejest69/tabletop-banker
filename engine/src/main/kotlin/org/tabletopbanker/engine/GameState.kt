@@ -14,6 +14,8 @@ data class Settings(
     val automaticBank: Boolean = false,
     /** Players only see their own balance. The rules ignore this, and the host leaves the amounts out. */
     val privateBalances: Boolean = false,
+    /** The game ends by itself after this many minutes, and whoever is worth the most wins. */
+    val minutes: Int? = null,
 ) {
     companion object {
         fun from(board: Board) = Settings(board.startingCash.toLong(), board.payday.toLong())
@@ -98,6 +100,12 @@ data class GameState(
     /** The numbers of the log entries that were reversed. */
     val undone: Set<Int> = emptySet(),
     val winner: PlayerId? = null,
+    val id: String = "",
+    /** Goes up every time another phone takes over the game. */
+    val term: Int = 1,
+    /** Made up by the phone that took over. */
+    val host: String = "",
+    val endsAt: Long? = null,
 ) {
     fun player(id: PlayerId): Player? = players.find { it.id == id }
 
@@ -115,6 +123,21 @@ data class GameState(
         val property = board.property(key)
         holding.level * property.buildingSale + if (holding.mortgaged) 0 else property.mortgage
     }
+
+    /** Cash, property at its price less any loan, and buildings at what they cost. */
+    fun netWorth(id: PlayerId): Long = (player(id)?.cash ?: 0) + ownedBy(id).entries.sumOf { (key, holding) ->
+        val property = board.property(key)
+        property.price - (if (holding.mortgaged) property.mortgage else 0) + holding.level * (property.set?.buildCost ?: 0).toLong()
+    }
+
+    /** Who wins if the game ends now. More cash decides a tie, and then the order they joined. */
+    internal fun richest(): PlayerId =
+        players.filter { !it.out }.maxWith(compareBy({ netWorth(it.id) }, { it.cash }, { -players.indexOf(it) })).id
+
+    /** An undo that waited for the old banker has to be asked for again. */
+    internal fun newBanker(player: PlayerId): List<Event> =
+        requests.filter { (it.ask as? Ask.ToUndo)?.waitingFor?.contains(banker) ?: false }.map { RequestClosed(it.id, Outcome.CANCELLED) } +
+            BankerChanged(player)
 
     fun after(event: Event): GameState = when (event) {
         is GameStarted -> error("A game can only start once.")
@@ -146,7 +169,11 @@ data class GameState(
         is RequestMade -> copy(requests = requests + event.request, nextRequest = event.request.id + 1)
         is RequestClosed -> copy(requests = requests.filter { it.id != event.request })
         is PlayerOut -> copy(players = players.map { if (it.id == event.player) it.copy(out = true) else it })
-        is GameWon -> copy(winner = event.player, auction = null, auctionQueue = emptyList())
+        is PlayerLeft -> copy(players = players.map { if (it.id == event.player) it.copy(out = true) else it })
+        is GameWon -> copy(winner = event.player, auction = null, auctionQueue = emptyList(), requests = emptyList())
+        is BankerChanged -> copy(banker = event.player)
+        is HostChanged -> copy(term = event.term, host = event.host)
+        is EndMoved -> copy(endsAt = event.endsAt)
         is UndoAgreed -> copy(
             requests = requests.map {
                 val ask = it.ask
@@ -181,6 +208,8 @@ data class GameState(
             settings = start.settings,
             banker = start.banker,
             players = start.players.map { Player(it.id, it.name) },
+            id = start.id,
+            endsAt = start.endsAt,
         )
     }
 }

@@ -17,12 +17,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.tabletopbanker.engine.Board
+import org.tabletopbanker.server.BoardShelf
 import org.tabletopbanker.server.GameHost
 import org.tabletopbanker.server.GameStore
 import org.tabletopbanker.server.Table
@@ -30,6 +33,7 @@ import java.io.File
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import kotlin.time.Duration.Companion.seconds
 
 /** Keeps the game running while the host's screen is off. */
 class HostService : Service() {
@@ -39,6 +43,8 @@ class HostService : Service() {
         /** [page] is the host's own screen. It carries the secret that marks this phone as the host. */
         data class Running(val page: String) : State
         data object Failed : State
+        /** Another phone took this game over. This one can join it at [address] as [phone], to get its players back. */
+        data class Moved(val address: String, val phone: String) : State
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -69,23 +75,40 @@ class HostService : Service() {
         // Stopping waits for connections to close, which must not block the screen.
         Thread { stopping?.stop() }.start()
         // A failure stays on screen until the next try.
-        if (current.value != State.Failed) current.value = State.Off
+        if (current.value != State.Failed && current.value !is State.Moved) current.value = State.Off
         super.onDestroy()
     }
 
     private fun startHost(carryOn: Boolean) {
-        val secret = UUID.randomUUID().toString()
         awake = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "tabletopbanker:host")
             .apply { acquire(TimeUnit.HOURS.toMillis(LONGEST_GAME_HOURS)) }
         current.value = State.Starting
         scope.launch {
             current.value = try {
-                val table = Table(Board.bundled(), secret, savedGame(this@HostService), carryOn)
+                val saved = savedGame(this@HostService)
+                val secret = saved.takeIf { carryOn }?.read()?.hostPhone ?: UUID.randomUUID().toString()
+                val table = Table(Board.bundled(), secret, saved, carryOn, BoardShelf(File(filesDir, "boards")))
                 val host = GameHost(table, readFile = ::readWebClient).also { host = it }
+                host.findNewerHost()?.let {
+                    stopSelf()
+                    return@launch run { current.value = State.Moved(it, secret) }
+                }
                 val port = startOnFreePort(host)
                 withContext(Dispatchers.Main) { announcement = NearbyGames(this@HostService).announce(port) }
                 playing = { table.playing }
+                scope.launch(Dispatchers.Main) {
+                    NearbyGames(this@HostService).search().collect { games ->
+                        host.nearby = games.map { it.url.removePrefix("http://").trimEnd('/') }
+                    }
+                }
+                scope.launch {
+                    table.changes.first { table.movedTo != null }
+                    // Time for the other phones to hear where the game went.
+                    delay(3.seconds)
+                    current.value = State.Moved(checkNotNull(table.movedTo), secret)
+                    stopSelf()
+                }
                 State.Running("http://127.0.0.1:$port/#host=$secret")
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -155,6 +178,11 @@ class HostService : Service() {
         /** Begins with the saved game if [carryOn] is set, and otherwise in the lobby. */
         fun start(context: Context, carryOn: Boolean) {
             context.startForegroundService(Intent(context, HostService::class.java).putExtra(CARRY_ON, carryOn))
+        }
+
+        /** The screen has joined the game that moved. */
+        fun followed() {
+            if (current.value is State.Moved) current.value = State.Off
         }
 
         fun stop(context: Context) {

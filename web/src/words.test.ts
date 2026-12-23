@@ -13,8 +13,10 @@ const seat = (id: string, name: string): Seat => ({
   cash: 0,
   releaseCards: 0,
   out: false,
+  canKeep: false,
+  keeps: false,
 });
-const settings = { startingCash: 1600, payday: 180, centrePot: true, automaticBank: false, privateBalances: false };
+const settings = { startingCash: 1600, payday: 180, centrePot: true, automaticBank: false, privateBalances: false, minutes: null };
 const words = new Words(board as Board, { seats: [seat("p1", "Ann"), seat("p2", "Ben")], settings, pot: 1250 });
 const line = (some: Partial<Line>): Line => ({
   id: 1,

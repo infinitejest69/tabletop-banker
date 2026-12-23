@@ -23,7 +23,12 @@ internal class Rules(
         if (command.id.length !in 1..LONGEST_ID) refuse("That command has no usable id.")
         if (state.winner != null) refuse("The game is over.")
         // A banker who is out still runs the bank.
-        if (me.out && command.action !is Approve && command.action !is Decline) refuse("You are out of the game.")
+        val runningTheBank = me.id == state.banker && when (val action = command.action) {
+            is LeaveGame -> action.player != me.id
+            is HandOverBank, EndGame -> true
+            else -> false
+        }
+        if (me.out && command.action !is Approve && command.action !is Decline && !runningTheBank) refuse("You are out of the game.")
         return when (val action = command.action) {
             is BankAction -> askBank(me, action)
             is Payment -> {
@@ -42,6 +47,10 @@ internal class Rules(
             is Bid -> bid(me, action)
             is OfferTrade -> offerTrade(me, action)
             is Undo -> undo(me, action)
+            is HandOverBank -> {
+                if (me.id != state.banker) refuse("Only the banker can do that.")
+                state.newBanker(other(me, action.to).id)
+            }
         }
     }
 
@@ -52,7 +61,9 @@ internal class Rules(
     private fun askBank(me: Player, action: BankAction): List<Event> {
         val result = bank(me, action)
         warnUnlessOverridden(result.warnings)
-        if (state.settings.automaticBank || me.id == state.banker) return result.events
+        // These end the game for someone, so a person always decides.
+        val automatic = state.settings.automaticBank && action !is LeaveGame && action !is EndGame
+        if (automatic || me.id == state.banker) return result.events
         return listOf(newRequest(me, Ask.OfBank(action), result.warnings))
     }
 
@@ -81,6 +92,17 @@ internal class Rules(
             val property = property(action.property)
             checkForSale(property)
             BankResult(auction(listOf(property.id)))
+        }
+        is LeaveGame -> {
+            if (action.player != player.id && player.id != state.banker) refuse("Only the banker can take someone else out.")
+            val leaving = state.player(action.player) ?: refuse("That player is not in this game.")
+            if (leaving.out) refuse("${leaving.name} is out of the game.")
+            if (state.setAside(leaving.id) > 0) refuse("${leaving.name} has a bid in the auction. Wait for it to finish.")
+            BankResult(retire(leaving, null, Reason.LEFT, PlayerLeft(leaving.id), action.auction))
+        }
+        EndGame -> {
+            if (state.auction != null) refuse("Wait for the auction to finish.")
+            BankResult(listOf(GameWon(state.richest())))
         }
     }
 
@@ -399,31 +421,37 @@ internal class Rules(
         if (worth >= total) refuse("You can still pay this. You have ${me.cash} and could raise ${state.couldRaise(me.id)}.")
 
         val heir = (owedTo as? Account.Player)?.id
-        val estate = state.ownedBy(me.id).flatMap { (property, holding) ->
-            if (heir != null) return@flatMap listOf(PropertyMoved(property, me.id, heir))
+        return retire(me, heir, Reason.BANKRUPTCY, PlayerOut(me.id, owedTo), auction = true)
+    }
+
+    /** Takes [player] out of the game. Everything goes to [heir], or to the bank if that is null. */
+    private fun retire(player: Player, heir: PlayerId?, reason: Reason, out: Event, auction: Boolean): List<Event> {
+        val estate = state.ownedBy(player.id).flatMap { (property, holding) ->
+            if (heir != null) return@flatMap listOf(PropertyMoved(property, player.id, heir))
             buildList<Event> {
                 if (holding.level > 0) add(LevelChanged(property, holding.level, 0))
                 if (holding.mortgaged) add(MortgageChanged(property, false))
-                add(PropertyMoved(property, me.id, null))
+                add(PropertyMoved(property, player.id, null))
             }
         }
-        val involved = state.requests.filter {
-            it.by == me.id || when (val ask = it.ask) {
+        val answering = (command.action as? Approve)?.request
+        val involved = state.requests.filter { it.id != answering }.filter {
+            it.by == player.id || when (val ask = it.ask) {
                 is Ask.OfBank -> false
-                is Ask.OfPlayer -> ask.from == me.id
-                is Ask.Trade -> ask.with == me.id
+                is Ask.OfPlayer -> ask.from == player.id
+                is Ask.Trade -> ask.with == player.id
                 // Nobody can undo something that involves a player who is out.
-                is Ask.ToUndo -> me.id in Reversal(state, log[ask.entry]).affected
+                is Ask.ToUndo -> player.id in Reversal(state, log[ask.entry]).affected
             }
         }
-        val left = state.players.filter { !it.out && it.id != me.id }
+        val left = state.players.filter { !it.out && it.id != player.id }
         return buildList {
-            addAll(move(me.account, if (heir != null) owedTo else Bank, me.cash, Reason.BANKRUPTCY))
+            addAll(move(player.account, if (heir != null) Account.Player(heir) else Bank, player.cash, reason))
             addAll(estate)
-            if (me.releaseCards > 0) add(ReleaseCardsMoved(me.id, heir, me.releaseCards))
+            if (player.releaseCards > 0) add(ReleaseCardsMoved(player.id, heir, player.releaseCards))
             involved.forEach { add(RequestClosed(it.id, Outcome.CANCELLED)) }
-            add(PlayerOut(me.id, owedTo))
-            if (left.size == 1) add(GameWon(left.single().id)) else if (heir == null) addAll(auction(state.ownedBy(me.id).keys.toList()))
+            add(out)
+            if (left.size == 1) add(GameWon(left.single().id)) else if (heir == null && auction) addAll(auction(state.ownedBy(player.id).keys.toList()))
         }
     }
 
