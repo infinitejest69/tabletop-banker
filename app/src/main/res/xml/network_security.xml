@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Plain http is allowed only for this phone's own host. -->
+<!--
+    Games are hosted over plain http, at addresses only known when joining, and Android cannot limit
+    this to local addresses. LocalAddress.gameUrl refuses any other address instead.
+-->
 <network-security-config>
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="false">127.0.0.1</domain>
-    </domain-config>
+    <base-config cleartextTrafficPermitted="true" />
 </network-security-config>
