@@ -7,6 +7,7 @@ import io.ktor.server.application.Application
 import io.ktor.server.application.install
 import io.ktor.server.cio.CIO
 import io.ktor.server.engine.embeddedServer
+import io.ktor.server.plugins.origin
 import io.ktor.server.request.header
 import io.ktor.server.request.path
 import io.ktor.server.response.header
@@ -29,6 +30,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -47,6 +50,10 @@ class GameHost(
     private val findAddress: () -> String? = LocalAddress::find,
     private val readFile: (String) -> ByteArray?,
 ) {
+    /** Other games on this wifi, which might be a later version of this one. */
+    @Volatile
+    var nearby: List<String> = emptyList()
+
     private var stopServer: (() -> Unit)? = null
     private val clockwork = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -64,8 +71,25 @@ class GameHost(
                 delay(TICK)
             }
         }
+        clockwork.launch {
+            while (table.movedTo == null) {
+                delay(LOOK_AROUND)
+                findNewerHost()
+            }
+        }
         stopServer = { server.stop(gracePeriodMillis = 100, timeoutMillis = 1000) }
         return server.engine.resolvedConnectors().first().port.also { this.port = it }
+    }
+
+    /**
+     * Looks for a phone that took this game over, and stops running it here if there is one.
+     * Do this before [start] too, so a host that comes back never runs the game a second time.
+     */
+    suspend fun findNewerHost(): String? {
+        val mine = table.tag() ?: return table.movedTo
+        val newer = (table.keepers() + nearby).distinct().find { GameTag.at(it)?.replaces(mine) == true } ?: return null
+        table.stepDown(newer)
+        return newer
     }
 
     fun stop() {
@@ -78,7 +102,8 @@ class GameHost(
         install(WebSockets) {
             pingPeriod = 10.seconds
             timeout = 10.seconds
-            maxFrameSize = 4096
+            // Room for a whole board.
+            maxFrameSize = 65_536
         }
         routing {
             webSocket("/live") {
@@ -95,8 +120,17 @@ class GameHost(
                 }
                 table.connected(phone)
                 try {
-                    tell(Update.ForBoard(table.board))
-                    launch { table.changes.collect { tell(table.view(phone)) } }
+                    var board = table.board
+                    tell(Update.ForBoard(board))
+                    launch {
+                        table.changes.collect {
+                            if (table.board !== board) {
+                                board = table.board
+                                tell(Update.ForBoard(board))
+                            }
+                            tell(table.view(phone))
+                        }
+                    }
                     launch {
                         while (true) {
                             tell(Update.Beat(joinAddress()))
@@ -116,6 +150,31 @@ class GameHost(
                 call.response.header(HttpHeaders.CacheControl, "no-store")
                 if (address == null) call.respond(HttpStatusCode.NotFound)
                 else call.respondText(joinCode("http://$address"), ContentType.Image.SVG)
+            }
+            // A page that lost its host asks other phones this, and pages may only read it if we say so.
+            get("/game") {
+                call.response.header(HttpHeaders.AccessControlAllowOrigin, "*")
+                call.response.header(HttpHeaders.CacheControl, "no-store")
+                val tag = table.tag()
+                if (tag == null) call.respond(HttpStatusCode.NotFound)
+                else call.respondText(protocol.encodeToString(tag), ContentType.Application.Json)
+            }
+            // Answers as soon as there is news, so a copy is never more than a moment behind.
+            get("/copy") {
+                val phone = call.request.header(PHONE_HEADER).orEmpty()
+                if (phone.length !in PHONE_SECRET || !table.mayCopy(phone, call.request.origin.remoteAddress)) {
+                    call.respond(HttpStatusCode.Forbidden)
+                    return@get
+                }
+                val asked = call.request.queryParameters
+                fun number(name: String) = asked[name]?.toLongOrNull() ?: 0
+                val news = {
+                    table.news(asked["id"].orEmpty(), number("term").toInt(), number("version"), number("from").toInt())
+                }
+                val found = news() ?: withTimeoutOrNull(COPY_WAIT) { table.changes.mapNotNull { news() }.first() }
+                call.response.header(HttpHeaders.CacheControl, "no-store")
+                if (found == null) call.respond(HttpStatusCode.NoContent)
+                else call.respondText(protocol.encodeToString(found), ContentType.Application.Json)
             }
             get("/{path...}") {
                 val path = call.request.path().trimStart('/').ifEmpty { "index.html" }
@@ -151,6 +210,9 @@ class GameHost(
 
     companion object {
         const val PORT = 8080
+        const val PHONE_HEADER = "X-Phone"
+        internal val COPY_WAIT = 3.seconds
+        private val LOOK_AROUND = 5.seconds
         private val TICK = 200.milliseconds
         private val HELLO_WAIT = 10.seconds
         private val PHONE_SECRET = 16..64

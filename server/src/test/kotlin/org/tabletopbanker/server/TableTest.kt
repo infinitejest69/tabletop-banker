@@ -11,6 +11,7 @@ import org.tabletopbanker.engine.Pay
 import org.tabletopbanker.engine.Reason
 import org.tabletopbanker.engine.Side
 import org.tabletopbanker.engine.Undo
+import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -151,6 +152,35 @@ class TableTest {
     }
 
     @Test
+    fun theHostPicksAndSavesBoards() {
+        val folder = Files.createTempDirectory("boards").toFile()
+        try {
+            val table = Table(Board.bundled(), HOST, shelf = BoardShelf(folder)) { 0 }
+            fun tries(phone: String, body: Body) = table.handle(phone, Message("m${ids++}", body))
+            val mine = protocol.encodeToString(Board.bundled().copy(name = "Home", startingCash = 900))
+            assertEquals(Result.Refused("Only the host can change the board."), tries(OTHER, Body.SaveBoard(mine)))
+            assertEquals(Result.Done, tries(HOST, Body.SaveBoard(mine)))
+            assertEquals("Home" to 900L, table.board.name to table.view(HOST).settings.startingCash)
+            assertEquals(listOf("Saltmarsh Bay", "Home"), table.view(HOST).boards)
+            assertEquals(emptyList(), table.view(OTHER).boards)
+
+            val nonsense = "That is not a board from this app. Copy all of the text and try again."
+            assertEquals(Result.Refused(nonsense), tries(HOST, Body.SaveBoard("hello")))
+            val wrong = protocol.encodeToString(Board.bundled().copy(name = "Odd", startingCash = 0, payday = -1))
+            assertEquals(Result.Refused("Starting cash must be more than zero.\nPayday cannot be negative."), tries(HOST, Body.SaveBoard(wrong)))
+            val same = "Saltmarsh Bay comes with the app. Give yours another name."
+            assertEquals(Result.Refused(same), tries(HOST, Body.SaveBoard(protocol.encodeToString(Board.bundled()))))
+
+            assertEquals(listOf("Home"), BoardShelf(folder).all().map { it.name })
+            assertEquals(Result.Done, tries(HOST, Body.DeleteBoard("Home")))
+            assertEquals("Saltmarsh Bay", table.board.name)
+            assertEquals(emptyList(), BoardShelf(folder).all())
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test
     fun aPlayersListShowsTheBalanceAfterEachPayment() {
         fourPlayers()
         does(HOST, Body.Start)
@@ -171,7 +201,7 @@ class TableTest {
         does(HOST, Body.Start)
         refused(NEW, Body.Claim("p4"), "Another phone plays for them.")
         refused(OTHER, Body.Free("p2"), "Only the host can do that.")
-        refused(HOST, Body.Free("p1"), "The banker has to stay on the host's phone.")
+        refused(HOST, Body.Free("p1"), "${table.view(HOST).seats[0].name} runs the bank. Make someone else the banker first.")
         does(HOST, Body.Free("p4"))
         assertTrue(table.view(NEW).seats[3].free)
         refused(OTHER, Body.Play("p4", CollectPayday), "Another phone plays for them.")

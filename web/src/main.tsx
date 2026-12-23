@@ -2,6 +2,7 @@ import { render } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { Connection, NOTHING_YET, type View } from "./connection";
 import { Lobby } from "./Lobby";
+import { findGame, follow } from "./moved";
 import { phoneSecret } from "./phone";
 import { Play } from "./Play";
 import { groups, type Group } from "./property";
@@ -47,6 +48,16 @@ function App({ phone }: { phone: string }) {
   }, [connection]);
 
   const { board, table, online, waiting } = view;
+  // The app itself moves the host's own screen.
+  const movedTo = table && !table.host ? table.movedTo : null;
+  useEffect(() => {
+    if (movedTo) follow(movedTo, phone);
+  }, [movedTo, phone]);
+  const keepers = table ? table.keepers.filter((address) => address !== location.host).join() : "";
+  useEffect(() => {
+    if (online || !keepers || !table || !table.game) return;
+    return findGame(table.game, keepers.split(","), (address) => follow(address, phone));
+  }, [online, keepers, phone]);
   const words = new Words(board, table);
   const all = useMemo(() => (board ? groups(board) : []), [board]);
   const send = (body: Body) => {
@@ -60,7 +71,15 @@ function App({ phone }: { phone: string }) {
         {status(view)}
       </p>
       {board && table && !table.started && (
-        <Lobby table={table} words={words} address={view.address} busy={waiting.length > 0} send={send} />
+        <Lobby
+          table={table}
+          board={board}
+          failed={problem !== null}
+          words={words}
+          address={view.address}
+          busy={waiting.length > 0}
+          send={send}
+        />
       )}
       {board && table && table.started && (
         <Play
@@ -83,7 +102,11 @@ function App({ phone }: { phone: string }) {
 function status({ online, table, waiting }: View): string {
   if (online) return "Connected";
   if (!table) return "Connecting to the host…";
-  if (waiting.length === 0) return "Reconnecting to the host…";
+  const backups = table.seats.filter((seat) => seat.keeps && !seat.mine).map((seat) => seat.name);
+  if (waiting.length === 0) {
+    if (backups.length === 0) return "Reconnecting to the host…";
+    return `Reconnecting to the host… If its phone is off, ${backups.join(" or ")} can take over in the app.`;
+  }
   return waiting.length === 1
     ? "Reconnecting. 1 thing will be sent when the host is back."
     : `Reconnecting. ${waiting.length} things will be sent when the host is back.`;
@@ -127,7 +150,7 @@ function Explain(props: {
   }
   return (
     <Sheet title="That did not work" close={close}>
-      <p>{result.reason}</p>
+      <p class="lines">{result.reason}</p>
     </Sheet>
   );
 }
@@ -145,4 +168,7 @@ function storage(): Pick<Storage, "getItem" | "setItem"> {
   }
 }
 
-render(<App phone={phoneSecret(location.hash, storage())} />, document.getElementById("app")!);
+const phone = phoneSecret(location.hash, storage());
+// Someone might share the address, and the secret must not go with it.
+if (/^#phone=/.test(location.hash)) history.replaceState(null, "", location.pathname);
+render(<App phone={phone} />, document.getElementById("app")!);

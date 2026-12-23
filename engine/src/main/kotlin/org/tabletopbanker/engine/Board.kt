@@ -35,7 +35,16 @@ data class Board(
             if (!ok) add(message)
         }
         check(version == VERSION, "Board version $version is not supported.")
-        check(name.isNotBlank(), "The board needs a name.")
+        check(name.isNotBlank() && name.length <= LONGEST_NAME, "The board needs a name of up to $LONGEST_NAME letters.")
+        check(currency.isNotBlank() && currency.length <= 3, "The currency needs a sign of up to 3 letters.")
+        val names = sets.map { it.name } + sets.flatMap { set -> set.streets.map { it.name } } +
+            (transport.places + utilities.places).map { it.name } + fees.map { it.name }
+        check(names.all { it.isNotBlank() && it.length <= LONGEST_NAME }, "Every set, property and fee needs a name of up to $LONGEST_NAME letters.")
+        val amounts = listOf(startingCash, payday, transport.price, utilities.price) + transport.rents + utilities.diceMultipliers +
+            fees.map { it.amount } + sets.flatMap { set -> set.streets.flatMap { it.rents + it.price } + set.buildCost }
+        check(amounts.all { it <= Rules.MOST_MONEY }, "Amounts can be up to ${Rules.MOST_MONEY}.")
+        check(houses <= 1000 && hotels <= 1000 && releaseCards <= 100 && fullSetMultiplier <= 100, "One of the limits is too high.")
+        check(names.size <= MOST_NAMES, "The board has too many sets, properties and fees.")
         check(startingCash > 0, "Starting cash must be more than zero.")
         check(payday >= 0, "Payday cannot be negative.")
         check(houses >= 0 && hotels >= 0, "The house and hotel limits cannot be negative.")
@@ -43,6 +52,7 @@ data class Board(
         check(fullSetMultiplier >= 1, "The full set multiplier must be at least 1.")
         check(sets.isNotEmpty(), "The board needs at least one set.")
         for (set in sets) {
+            check(COLOR.matches(set.color), "${set.name} needs a colour such as #3B34C9.")
             check(set.streets.isNotEmpty(), "${set.name} has no streets.")
             check(set.buildCost > 0, "${set.name} needs a building cost.")
             for (street in set.streets) {
@@ -64,11 +74,15 @@ data class Board(
             transport.places.map { it.id } + utilities.places.map { it.id }
         check(ids.none { it.isBlank() }, "Every property needs an id.")
         duplicates(ids).forEach { add("The property id $it is used twice.") }
+        duplicates(fees.map { it.name }).forEach { add("The fee $it is there twice.") }
         duplicates(sets.map { it.id }).forEach { add("The set id $it is used twice.") }
     }
 
     companion object {
         const val VERSION = 1
+        private const val LONGEST_NAME = 40
+        private const val MOST_NAMES = 100
+        private val COLOR = Regex("#[0-9A-Fa-f]{6}")
 
         /** The board that comes with the app. */
         fun bundled(): Board = parse(checkNotNull(Board::class.java.getResource("/boards/saltmarsh-bay.json")).readText())

@@ -66,12 +66,15 @@ Pin exact versions in milestone 0. Test Ktor CIO on a real phone in that milesto
 - Every command has a unique id. If a phone sends the same one twice after a dropped connection, the host applies it once.
 - Money is a whole number. Each event states who paid, who received and how much, and a test checks that no money appears or disappears.
 - After a reconnect, a client gets a fresh snapshot, then live events.
+- Each takeover raises the takeover number. A host that finds the same game elsewhere with a higher number stops and joins it. If two phones take over at once, a random value decides which one gives way.
 
 ### Privacy and trust
 
 - Each phone makes up a secret and keeps it. The host remembers which players belong to which secret, so a phone gets its players back after a lost connection.
 - The host checks this on every command, so one phone cannot act for another phone's players.
 - If a phone breaks or forgets its secret, the host can let another phone take over that player.
+- The host chooses which phones keep a copy of the game. A copy holds every balance and the secrets of all phones, because the players must still get their seats back after a takeover.
+- When another phone takes over, each page moves to it and brings its secret along in the part of the address that browsers never send.
 - If balances are private, the host leaves the amounts out of the data it sends. Hiding them only on screen would not be enough.
 - Local traffic is plain HTTP, so someone on the same wifi could read it. The app stores no real money, passwords or personal details beyond the names players type.
 
@@ -189,19 +192,19 @@ Each milestone ends with something that can be used or tested. Do not start the 
 
 ### 5. When things go wrong
 
-- [ ] A second Android phone keeps a copy of the event log and can take over as host
-- [ ] A takeover number, so an old host coming back cannot split the game
-- [ ] Hand the banker role to someone else
-- [ ] A player leaves early: their property is auctioned or returned to the bank, as the table chooses
-- [ ] End at an agreed time, with the highest net worth winning
+- [x] A second Android phone keeps a copy of the event log and can take over as host
+- [x] A takeover number, so an old host coming back cannot split the game
+- [x] Hand the banker role to someone else
+- [x] A player leaves early: their property is auctioned or returned to the bank, as the table chooses
+- [x] End at an agreed time, with the highest net worth winning
 
 **Done when** the host phone is switched off mid-game and play continues with nothing lost.
 
 ### 6. Boards, statistics and release
 
-- [ ] Board editor, with import and export
-- [ ] Net worth over time, best-earning property and final rankings
-- [ ] Accessibility pass: large text, screen readers, and no meaning carried by colour alone
+- [x] Board editor, with import and export
+- [x] Net worth over time, best-earning property and final rankings
+- [x] Accessibility pass: large text, screen readers, and no meaning carried by colour alone
 
 **Done when** someone outside the project can install the app, enter their own board and finish a game.
 

@@ -19,7 +19,8 @@ export type Reason =
   | "OTHER"
   | "BANKRUPTCY"
   | "TRADE"
-  | "UNDO";
+  | "UNDO"
+  | "LEFT";
 
 export type BankAction =
   | { type: "collect-payday" }
@@ -27,7 +28,9 @@ export type BankAction =
   | { type: "collect-pot" }
   | { type: "keep-release-card" }
   | { type: "buy" | "mortgage" | "pay-off-mortgage" | "start-auction"; property: string }
-  | { type: "set-level"; streets: string[]; level: number };
+  | { type: "set-level"; streets: string[]; level: number }
+  | { type: "leave-game"; player: SeatId; auction: boolean }
+  | { type: "end-game" };
 
 /** What a player pays without asking anyone. A player can only go bankrupt over one of these, or a bill. */
 export type Payment =
@@ -54,6 +57,7 @@ export type Action =
   | { type: "bid"; property: string; amount: number }
   | { type: "offer-trade"; to: SeatId; give: Side; get: Side; answering: number | null }
   | { type: "undo"; entry: number }
+  | { type: "hand-over-bank"; to: SeatId }
   | { type: "ask-for-money"; from: SeatId[]; amount: number; note: string }
   | { type: "approve" | "decline" | "withdraw"; request: number };
 
@@ -82,6 +86,8 @@ export interface Settings {
   centrePot: boolean;
   automaticBank: boolean;
   privateBalances: boolean;
+  /** The game ends by itself after this long. */
+  minutes: number | null;
 }
 
 export interface Seat {
@@ -93,6 +99,9 @@ export interface Seat {
   cash: number | null;
   releaseCards: number;
   out: boolean;
+  /** Their phone could keep a copy of the game, because it uses the app. */
+  canKeep: boolean;
+  keeps: boolean;
 }
 
 /** A property someone owns. Level 1 to 4 is houses, and 5 is a hotel. */
@@ -126,6 +135,21 @@ export interface Auction {
   bidder: SeatId | null;
 }
 
+/** Which game this is, and how often another phone took over. */
+export interface GameTag {
+  id: string;
+  term: number;
+  host: string;
+}
+
+export interface Statistics {
+  /** Best first. */
+  standings: { player: SeatId; worth: number; out: boolean }[];
+  /** What everyone was worth over time, in the order of the seats. */
+  worth: { minute: number; worth: number[] }[];
+  earners: { property: string; rent: number }[];
+}
+
 export interface Table {
   started: boolean;
   host: boolean;
@@ -143,22 +167,44 @@ export interface Table {
   auctionQueue: string[];
   lastAuction: { property: string; winner: SeatId | null; amount: number } | null;
   winner: SeatId | null;
+  statistics: Statistics | null;
+  /** Milliseconds until the game ends by itself. */
+  endsIn: number | null;
+  game: GameTag | null;
+  /** Addresses of phones that may take over. */
+  keepers: string[];
+  /** Another phone runs the game now, at this address. */
+  movedTo: string | null;
+  /** The boards the host can pick, before the game. */
+  boards: string[];
+}
+
+export interface Place {
+  id: string;
+  name: string;
+}
+
+export interface StreetSet {
+  id: string;
+  name: string;
+  color: string;
+  buildCost: number;
+  streets: { id: string; name: string; price: number; rents: number[] }[];
 }
 
 export interface Board {
+  version: number;
   name: string;
   currency: string;
+  startingCash: number;
+  payday: number;
+  houses: number;
+  hotels: number;
   fullSetMultiplier: number;
   releaseCards: number;
-  sets: {
-    id: string;
-    name: string;
-    color: string;
-    buildCost: number;
-    streets: { id: string; name: string; price: number; rents: number[] }[];
-  }[];
-  transport: { price: number; rents: number[]; places: { id: string; name: string }[] };
-  utilities: { price: number; diceMultipliers: number[]; places: { id: string; name: string }[] };
+  sets: StreetSet[];
+  transport: { price: number; rents: number[]; places: Place[] };
+  utilities: { price: number; diceMultipliers: number[]; places: Place[] };
   fees: { name: string; amount: number }[];
 }
 
@@ -167,6 +213,9 @@ export type Body =
   | { type: "remove" | "free" | "claim"; seat: SeatId }
   | { type: "settings"; settings: Settings }
   | { type: "start" | "again" }
+  | { type: "keep-copy"; seat: SeatId; keep: boolean }
+  | { type: "save-board"; text: string }
+  | { type: "use-board" | "delete-board"; name: string }
   | { type: "play"; seat: SeatId; action: Action; override?: boolean };
 
 export interface Message {

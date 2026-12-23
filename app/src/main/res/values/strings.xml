@@ -11,6 +11,16 @@
     <string name="saved_help">A game with %1$s is saved on this phone. It is kept until a new game starts.</string>
     <string name="carry_on">Carry on</string>
     <string name="new_game">New game</string>
+    <string name="keep_on">Keep screen on</string>
+    <string name="take_over">Take over the game</string>
+    <string name="host_lost">The host has not answered for a while. If its phone is off or has left, this one can carry on with nothing lost.</string>
+    <string name="take_over_title">Take over the game?</string>
+    <string name="take_over_help">Only do this if the host\'s phone is off or has left. This phone then runs the game and the bank, and the others move over by themselves.</string>
+    <string name="copy_help">This phone has a copy of a game with %1$s. If its host is gone, you can take over here.</string>
+    <string name="cannot_take_over">This phone did not take over</string>
+    <string name="copy_channel">Keeping a backup</string>
+    <string name="copying">Keeping a backup of the game</string>
+    <string name="copying_detail">This phone can take over if the host is lost.</string>
     <string name="join_game">Join a game</string>
     <string name="cancel">Cancel</string>
     <string name="leave">Leave game</string>

@@ -80,6 +80,24 @@ data class PayOffMortgage(val property: String) : BankAction
 @SerialName("start-auction")
 data class StartAuction(val property: String) : BankAction
 
+/**
+ * Takes [player] out of the game early. Their cash goes to the bank, and their property is put up for auction
+ * if [auction] is set. Players ask for themselves, and the banker can do it for someone who has gone.
+ */
+@Serializable
+@SerialName("leave-game")
+data class LeaveGame(val player: PlayerId, val auction: Boolean) : BankAction
+
+/** Ends the game now. Whoever is worth the most wins. */
+@Serializable
+@SerialName("end-game")
+data object EndGame : BankAction
+
+/** The banker makes someone else the banker. */
+@Serializable
+@SerialName("hand-over-bank")
+data class HandOverBank(val to: PlayerId) : Action
+
 /** [property] makes sure a slow phone does not bid on the next auction by mistake. */
 @Serializable
 @SerialName("bid")
