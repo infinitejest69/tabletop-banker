@@ -78,5 +78,7 @@ jobs:
         if: failure()
         with:
           name: phone-test-report-${{ matrix.android }}
-          path: app/build/reports/androidTests
+          path: |
+            app/build/reports/androidTests
+            app/build/outputs/androidTest-results
           if-no-files-found: ignore

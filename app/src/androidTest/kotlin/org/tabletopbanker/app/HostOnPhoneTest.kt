@@ -63,7 +63,7 @@ class HostOnPhoneTest {
     private suspend fun shownCount(page: WebView): String {
         val answer = CompletableDeferred<String>()
         instrumentation.runOnMainSync {
-            page.evaluateJavascript("document.querySelector('.count')?.textContent") { answer.complete(it) }
+            page.evaluateJavascript("(document.querySelector('.count') || {}).textContent") { answer.complete(it) }
         }
         return answer.await()
     }
