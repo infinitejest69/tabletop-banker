@@ -16,6 +16,7 @@ dependencies {
     api(libs.coroutines.core)
     implementation(libs.ktor.server.cio)
     implementation(libs.ktor.server.websockets)
+    implementation(libs.zxing.core)
     testImplementation(libs.kotlin.test)
     testImplementation(libs.ktor.client.cio)
     testImplementation(libs.ktor.client.websockets)

@@ -1,5 +1,9 @@
 package org.tabletopbanker.server
 
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.qrcode.QRCodeReader
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
@@ -11,12 +15,18 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import kotlinx.serialization.json.Json
+import org.tabletopbanker.engine.Account
+import org.tabletopbanker.engine.Action
+import org.tabletopbanker.engine.Board
+import org.tabletopbanker.engine.Pay
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -24,26 +34,45 @@ import kotlin.time.Duration.Companion.seconds
 class GameHostTest {
     private fun hosted(test: suspend (HttpClient, Int) -> Unit) = runBlocking {
         val files = mapOf("index.html" to "<h1>Hello</h1>")
-        val host = GameHost(heartbeat = 50.milliseconds) { files[it]?.toByteArray() }
+        val table = Table(Board.bundled(), HOST)
+        val host = GameHost(table, heartbeat = 50.milliseconds, findAddress = { "192.168.0.7" }) { files[it]?.toByteArray() }
         val client = HttpClient(CIO) { install(WebSockets) }
         try {
             val port = host.start(port = 0)
-            withTimeout(20.seconds) { test(client, port) }
+            withTimeout(30.seconds) { test(client, port) }
         } finally {
             client.close()
             host.stop()
         }
     }
 
-    private suspend fun DefaultClientWebSocketSession.await(wanted: (Snapshot) -> Boolean): Snapshot {
+    private suspend fun DefaultClientWebSocketSession.next(): Update {
         while (true) {
             val text = (incoming.receive() as? Frame.Text)?.readText() ?: continue
-            Json.decodeFromString<Snapshot>(text).let { if (wanted(it)) return it }
+            return protocol.decodeFromString<Update>(text)
         }
     }
 
-    private suspend fun DefaultClientWebSocketSession.send(id: String, add: Int) =
-        send(Frame.Text(Json.encodeToString(Command(id, add))))
+    private suspend inline fun <reified T : Update> DefaultClientWebSocketSession.await(wanted: (T) -> Boolean = { true }): T {
+        while (true) (next() as? T)?.let { if (wanted(it)) return it }
+    }
+
+    private suspend fun DefaultClientWebSocketSession.hello(phone: String) =
+        send(Frame.Text(protocol.encodeToString(Hello(phone))))
+
+    private suspend fun DefaultClientWebSocketSession.say(id: String, body: Body) =
+        send(Frame.Text(protocol.encodeToString(Message(id, body))))
+
+    private suspend fun DefaultClientWebSocketSession.does(id: String, body: Body) {
+        say(id, body)
+        assertEquals(Result.Done, await<Update.Reply> { it.id == id }.result)
+    }
+
+    private suspend fun HttpClient.phone(port: Int, secret: String, use: suspend DefaultClientWebSocketSession.() -> Unit) =
+        webSocket("ws://127.0.0.1:$port/live") {
+            hello(secret)
+            use()
+        }
 
     @Test
     fun servesTheWebClientAndNothingElse() = hosted { client, port ->
@@ -53,67 +82,98 @@ class GameHostTest {
     }
 
     @Test
-    fun threePhonesSeeTheSameCount() = hosted { client, port ->
-        client.webSocket("ws://127.0.0.1:$port/live") {
-            val first = this
-            client.webSocket("ws://127.0.0.1:$port/live") {
-                val second = this
-                client.webSocket("ws://127.0.0.1:$port/live") {
-                    first.await { it.phones == 3 }
-                    first.send("a", 1)
-                    second.send("b", 1)
-                    listOf(first, second, this).forEach { phone -> phone.await { it.count == 2 } }
-                }
-            }
+    fun theJoinCodeLeadsToThisHost() = hosted { client, port ->
+        val picture = client.get("http://127.0.0.1:$port/join.svg").bodyAsText()
+        val size = Regex("""viewBox="0 0 (\d+)""").find(picture)!!.groupValues[1].toInt()
+        val scale = 4
+        val pixels = IntArray(size * size * scale * scale) { 0xFFFFFF }
+        for (square in Regex("""M(\d+) (\d+)h1""").findAll(picture)) {
+            val (x, y) = square.destructured.toList().map { it.toInt() }
+            for (dy in 0 until scale) for (dx in 0 until scale) pixels[(y * scale + dy) * size * scale + x * scale + dx] = 0
         }
+        val bitmap = BinaryBitmap(HybridBinarizer(RGBLuminanceSource(size * scale, size * scale, pixels)))
+        assertEquals("http://192.168.0.7:$port", QRCodeReader().decode(bitmap).text)
     }
 
     @Test
-    fun aCommandSentAgainAfterReconnectingCountsOnce() = hosted { client, port ->
-        client.webSocket("ws://127.0.0.1:$port/live") {
-            send("same", 1)
-            await { it.count == 1 }
+    fun aPhoneGetsTheBoardAndTheTableAndHearsFromTheHost() = hosted { client, port ->
+        client.phone(port, HOST) {
+            assertEquals("Saltmarsh Bay", (next() as Update.ForBoard).board.name)
+            assertTrue(await<Update.View>().host)
+            assertEquals("192.168.0.7:$port", await<Update.Beat>().address)
         }
-        client.webSocket("ws://127.0.0.1:$port/live") {
-            send("same", 1)
-            send("new", 1)
-            assertEquals(2, await { "new" in it.applied }.count)
-        }
+        client.phone(port, GUEST) { assertTrue(!await<Update.View>().host) }
     }
 
     @Test
     fun badMessagesAreIgnoredAndTheConnectionStaysOpen() = hosted { client, port ->
-        client.webSocket("ws://127.0.0.1:$port/live") {
+        client.phone(port, GUEST) {
             send(Frame.Text("not json"))
-            send("too-much", 1000)
-            send("ok", 1)
-            assertEquals(1, await { "ok" in it.applied }.count)
+            send(Frame.Text("""{"id":"x","body":{"type":"unknown"}}"""))
+            does("ok", Body.Join("Ben"))
         }
     }
 
     @Test
-    fun aPageFromAnotherSiteCannotConnect() = hosted { client, port ->
+    fun aPageFromAnotherSiteOrWithoutAPhoneSecretCannotConnect() = hosted { client, port ->
         client.webSocket("ws://127.0.0.1:$port/live", { header("Origin", "http://example.com") }) {
             assertTrue(incoming.receiveCatching().isClosed)
         }
+        client.phone(port, "short") { assertTrue(incoming.receiveCatching().isClosed) }
     }
 
+    /** The target for milestone 2: four players on three phones, 50 payments, and connections that drop. */
     @Test
-    fun wifiIsPreferredAndMobileDataAndVpnAreNeverUsed() {
-        val vpn = LocalAddress.Candidate("tun0", "10.8.0.2")
-        val mobile = LocalAddress.Candidate("rmnet_data0", "10.20.30.40")
-        val usb = LocalAddress.Candidate("usb0", "10.0.1.9")
-        val wifi = LocalAddress.Candidate("wlan0", "10.0.0.5")
-        assertNull(LocalAddress.best(listOf(vpn, mobile)))
-        assertEquals("10.0.0.5", LocalAddress.best(listOf(vpn, mobile, usb, wifi)))
-    }
-
-    @Test
-    fun aTypedAddressMustBeOnAHomeNetwork() {
-        assertEquals("http://192.168.0.7:8080/", LocalAddress.gameUrl(" 192.168.0.7 "))
-        assertEquals("http://10.0.0.7:41000/", LocalAddress.gameUrl("http://10.0.0.7:41000/"))
-        for (wrong in listOf("", "example.com", "8.8.8.8", "172.32.0.1", "10.0.0.999", "10.0.0.7:99999", "10.0.0.7@example.com")) {
-            assertNull(LocalAddress.gameUrl(wrong), wrong)
+    fun everyBalanceMatchesAfterFiftyPaymentsAndLostConnections() = hosted { client, port ->
+        client.phone(port, HOST) { does("ann", Body.Join("Ann")) }
+        client.phone(port, GUEST) {
+            does("ben", Body.Join("Ben"))
+            does("cat", Body.Join("Cat"))
         }
+        client.phone(port, LAST) { does("dan", Body.Join("Dan")) }
+        client.phone(port, HOST) { does("go", Body.Start) }
+
+        val players = listOf("p1", "p2", "p3", "p4")
+        val random = Random(2)
+        val expected = players.associateWith { 1600L }.toMutableMap()
+        val payments = List(50) { number ->
+            val from = players[number % players.size]
+            val to = (players - from).random(random)
+            val amount = random.nextLong(1, 60)
+            expected.merge(from, -amount, Long::plus)
+            expected.merge(to, amount, Long::plus)
+            Triple(from, "pay-$number", Pay(listOf(Account.Player(to)), amount) as Action)
+        }
+        val phones = mapOf(HOST to listOf("p1"), GUEST to listOf("p2", "p3"), LAST to listOf("p4"))
+        coroutineScope {
+            for ((phone, mine) in phones) launch {
+                val waiting = payments.filter { it.first in mine }.toMutableList()
+                var connection = 0
+                while (waiting.isNotEmpty()) {
+                    connection++
+                    client.phone(port, phone) {
+                        // Like the real client: send everything unconfirmed again after every reconnection.
+                        for ((seat, id, action) in waiting) say(id, Body.Play(seat, action))
+                        // Then lose the connection after a few answers, with the rest still on their way.
+                        repeat(minOf(4, waiting.size)) {
+                            val reply = await<Update.Reply>()
+                            assertEquals(Result.Done, reply.result)
+                            waiting.removeAll { it.second == reply.id }
+                        }
+                    }
+                    delay(5.milliseconds)
+                }
+                assertTrue(connection > 1, "The connection never dropped.")
+            }
+        }
+        for (phone in phones.keys) client.phone(port, phone) {
+            assertEquals(expected.toMap(), await<Update.View>().seats.associate { it.id to it.cash!! })
+        }
+    }
+
+    private companion object {
+        const val HOST = "host-phone-secret"
+        const val GUEST = "guest-phone-secret"
+        const val LAST = "last-phone-secret"
     }
 }

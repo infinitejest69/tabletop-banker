@@ -2,7 +2,7 @@
 
 An Android app that replaces the paper money in property-trading board games. You keep the board, dice and pieces. The app handles the cash, the property records and the sums.
 
-**Status: early development.** So far the app only has a connection test, which shows the same counter on every phone. The [build plan](docs/PLAN.md) describes what comes next.
+**Status: early development.** Players can join a game, pay each other and use the bank. Buying property and paying rent come next, and games are not saved yet. The [build plan](docs/PLAN.md) describes what comes next.
 
 ## Install
 
@@ -40,7 +40,7 @@ You need JDK 17 or later, Node 24 or later, and the Android SDK with `ANDROID_HO
 ./gradlew :app:assembleDebug
 ```
 
-To try it on a computer without a phone, build the web client and start the host, then open http://localhost:8080:
+To try it on a computer without a phone, build the web client and start the host, then open the two addresses it prints. The first is the host's screen, and the second is for a guest:
 
 ```bash
 (cd web && npm ci && npm run build) && ./gradlew :server:devServer

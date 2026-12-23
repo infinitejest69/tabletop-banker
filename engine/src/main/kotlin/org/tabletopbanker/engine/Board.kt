@@ -70,6 +70,9 @@ data class Board(
     companion object {
         const val VERSION = 1
 
+        /** The board that comes with the app. */
+        fun bundled(): Board = parse(checkNotNull(Board::class.java.getResource("/boards/saltmarsh-bay.json")).readText())
+
         /** No buildings, one to four houses, then a hotel. */
         const val RENT_LEVELS = 6
 

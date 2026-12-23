@@ -17,6 +17,15 @@ dependencies {
     testRuntimeOnly(libs.junit.launcher)
 }
 
+// Carries the boards inside the app.
+tasks.processResources {
+    from(rootProject.file("boards")) {
+        include("*.json")
+        exclude("board.schema.json")
+        into("boards")
+    }
+}
+
 tasks.test {
     useJUnitPlatform()
     inputs.dir(rootProject.file("boards"))

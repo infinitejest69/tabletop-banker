@@ -4,6 +4,9 @@
     <string name="intro">Host a game here, or join one on the same wifi. Players without the app can join in their browser.</string>
     <string name="host">Host a game</string>
     <string name="stop">Stop hosting</string>
+    <string name="stop_title">End this game?</string>
+    <string name="stop_help">The game is not saved yet, so everyone\'s money will be lost.</string>
+    <string name="keep_playing">Keep playing</string>
     <string name="join_game">Join a game</string>
     <string name="cancel">Cancel</string>
     <string name="leave">Leave game</string>
@@ -14,13 +17,9 @@
     <string name="type_address_help">Type the address shown under the host\'s code, such as 192.168.1.20:8080.</string>
     <string name="wrong_address">That is not a game address. It should look like 192.168.1.20:8080.</string>
     <string name="unreachable">That game did not answer. Check that it is still being hosted and that both devices are on the same wifi.</string>
-    <string name="joined">You have joined a game.</string>
     <string name="share_app">Share the app</string>
     <string name="starting">Starting…</string>
     <string name="failed">The game could not start. Close other apps that share files or host games, then try again.</string>
-    <string name="join">Scan this to join, or type the address into a browser. Everyone must be on the same wifi.</string>
-    <string name="no_wifi">This phone is not on wifi. Connect to wifi or turn on your hotspot, and the code will appear here.</string>
-    <string name="join_code">Code for joining the game</string>
     <string name="install_title">Get the app</string>
     <string name="install">Scan this with an Android phone, then open the file it downloads.</string>
     <string name="install_code">Code for installing the app</string>

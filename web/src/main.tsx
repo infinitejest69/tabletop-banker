@@ -1,13 +1,26 @@
 import { render } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { Connection, type View } from "./connection";
+import { Connection, NOTHING_YET, type View } from "./connection";
+import { Lobby } from "./Lobby";
+import { phoneSecret } from "./phone";
+import { Play } from "./Play";
+import type { Body, Result } from "./protocol";
+import { Sheet } from "./Sheet";
 import "./style.css";
+import { Words } from "./words";
 
-const INSTALL_URL = "https://github.com/infinitejest69/tabletop-banker/releases/latest/download/tabletop-banker.apk";
+interface Problem {
+  body: Body;
+  result: Exclude<Result, { type: "done" }>;
+}
 
-function App() {
-  const [view, setView] = useState<View>({ online: false, snapshot: null, waiting: [] });
-  const connection = useMemo(() => new Connection(`ws://${location.host}/live`, setView), []);
+function App({ phone }: { phone: string }) {
+  const [view, setView] = useState<View>(NOTHING_YET);
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const connection = useMemo(
+    () => new Connection(`ws://${location.host}/live`, phone, setView, (body, result) => setProblem({ body, result })),
+    [phone],
+  );
 
   useEffect(() => {
     connection.open();
@@ -21,43 +34,82 @@ function App() {
       document.removeEventListener("visibilitychange", wake);
       window.removeEventListener("online", wake);
       window.removeEventListener("pageshow", wake);
+      connection.close();
     };
   }, [connection]);
 
-  const { online, snapshot, waiting } = view;
-  const count = (snapshot?.count ?? 0) + waiting.reduce((sum, command) => sum + command.add, 0);
-  // The app shows this page too, and Android marks that with "wv".
-  const canInstall = /Android/.test(navigator.userAgent) && !/; wv\)/.test(navigator.userAgent);
+  const { board, table, online, waiting } = view;
+  const words = new Words(
+    board ? board.currency : "",
+    table ? table.seats : [],
+    table ? table.settings.payday : 0,
+    table ? table.pot : 0,
+  );
+  const send = (body: Body) => connection.send(body);
 
   return (
-    <main>
-      <h1>Connection test</h1>
-      <p>Every phone should show the same number.</p>
-      <output class="count">{count}</output>
-      <div class="buttons">
-        <button type="button" onClick={() => connection.send(-1)}>
-          Take 1
-        </button>
-        <button type="button" class="main" onClick={() => connection.send(1)}>
-          Add 1
-        </button>
-      </div>
-      <p role="status" class={online ? "status" : "status off"}>
+    <>
+      <p role="status" class={online ? "status hidden" : "status"}>
         {status(view)}
       </p>
-      {canInstall && (
-        <p>
-          You can play here in your browser. To host a game yourself, <a href={INSTALL_URL}>get the Android app</a>.
-        </p>
+      {board && table && !table.started && (
+        <Lobby table={table} words={words} address={view.address} busy={waiting.length > 0} send={send} />
       )}
-    </main>
+      {board && table && table.started && (
+        <Play table={table} board={board} words={words} waiting={waiting.length > 0} send={send} />
+      )}
+      {problem && <Explain problem={problem} words={words} send={send} close={() => setProblem(null)} />}
+    </>
   );
 }
 
-function status({ online, snapshot, waiting }: View): string {
-  if (!snapshot) return "Connecting to the host…";
-  if (online) return snapshot.phones === 1 ? "Connected. 1 phone here." : `Connected. ${snapshot.phones} phones here.`;
-  return waiting.length > 0 ? "Reconnecting. Your changes will be sent." : "Reconnecting…";
+function status({ online, table, waiting }: View): string {
+  if (online) return "Connected";
+  if (!table) return "Connecting to the host…";
+  if (waiting.length === 0) return "Reconnecting to the host…";
+  return waiting.length === 1
+    ? "Reconnecting. 1 thing will be sent when the host is back."
+    : `Reconnecting. ${waiting.length} things will be sent when the host is back.`;
+}
+
+/** Says why the host did not do something, and offers to go ahead when it was only a warning. */
+function Explain(props: { problem: Problem; words: Words; send: (body: Body) => void; close: () => void }) {
+  const { problem, words, send, close } = props;
+  const { body, result } = problem;
+  if (result.type === "warned") {
+    return (
+      <Sheet title="Are you sure?" close={close}>
+        {result.warnings.map((warning) => (
+          <p key={warning}>{warning}</p>
+        ))}
+        <button
+          type="button"
+          class="main wide"
+          onClick={() => {
+            if (body.type === "play") send({ ...body, override: true });
+            close();
+          }}
+        >
+          Go ahead anyway
+        </button>
+      </Sheet>
+    );
+  }
+  if (result.type === "cannot-pay") {
+    return (
+      <Sheet title="Not enough money" close={close}>
+        <p>
+          This costs {words.money(result.owed)}, and there is {words.money(result.cash)} left.
+          {result.couldRaise > 0 && ` Selling and mortgaging could raise ${words.money(result.couldRaise)}.`}
+        </p>
+      </Sheet>
+    );
+  }
+  return (
+    <Sheet title="That did not work" close={close}>
+      <p>{result.reason}</p>
+    </Sheet>
+  );
 }
 
 // Preact needs this, and browsers from before 2019 do not have it.
@@ -65,4 +117,12 @@ if (!("queueMicrotask" in window)) {
   Object.assign(window, { queueMicrotask: (task: () => void) => void Promise.resolve().then(task) });
 }
 
-render(<App />, document.getElementById("app")!);
+function storage(): Pick<Storage, "getItem" | "setItem"> {
+  try {
+    return window.localStorage;
+  } catch {
+    return { getItem: () => null, setItem: () => undefined };
+  }
+}
+
+render(<App phone={phoneSecret(location.hash, storage())} />, document.getElementById("app")!);

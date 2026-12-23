@@ -69,8 +69,9 @@ Pin exact versions in milestone 0. Test Ktor CIO on a real phone in that milesto
 
 ### Privacy and trust
 
-- A player joins with a code from the host's screen, then holds a private token for that seat.
-- The host checks the token on every command, so one player cannot act as another.
+- Each phone makes up a secret and keeps it. The host remembers which players belong to which secret, so a phone gets its players back after a lost connection.
+- The host checks this on every command, so one phone cannot act for another phone's players.
+- If a phone breaks or forgets its secret, the host can let another phone take over that player.
 - If balances are private, the host leaves the amounts out of the data it sends. Hiding them only on screen would not be enough.
 - Local traffic is plain HTTP, so someone on the same wifi could read it. The app stores no real money, passwords or personal details beyond the names players type.
 
@@ -150,11 +151,11 @@ Each milestone ends with something that can be used or tested. Do not start the 
 
 ### 2. Joining and money
 
-- [ ] Create a game: names, starting cash, bank type, private balances, centre pot
-- [ ] Join by scanning the host's QR code, or from the list of nearby games in the app
-- [ ] Several players on one phone, with a clear way to switch
-- [ ] Account screen, payments, requests and the centre pot
-- [ ] Bank tab: approvals for the banker, a view-only log for everyone else
+- [x] Create a game: names, starting cash, bank type, private balances, centre pot
+- [x] Join by scanning the host's QR code, or from the list of nearby games in the app
+- [x] Several players on one phone, with a clear way to switch
+- [x] Account screen, payments, requests and the centre pot
+- [x] Bank tab: approvals for the banker, a view-only log for everyone else
 
 **Done when** four players on three phones can make 50 payments, including through a lost connection, and every balance matches.
 

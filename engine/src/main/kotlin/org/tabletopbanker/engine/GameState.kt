@@ -12,6 +12,8 @@ data class Settings(
     val centrePot: Boolean = true,
     /** Approves every request to the bank straight away. */
     val automaticBank: Boolean = false,
+    /** Players only see their own balance. The rules ignore this, and the host leaves the amounts out. */
+    val privateBalances: Boolean = false,
 ) {
     companion object {
         fun from(board: Board) = Settings(board.startingCash.toLong(), board.payday.toLong())

@@ -9,20 +9,24 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
+import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocket
 import io.ktor.websocket.Frame
-import io.ktor.websocket.readText
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.tabletopbanker.server.Snapshot
+import org.tabletopbanker.engine.Account
+import org.tabletopbanker.engine.Pay
+import org.tabletopbanker.server.Body
+import org.tabletopbanker.server.Hello
+import org.tabletopbanker.server.Message
+import org.tabletopbanker.server.protocol
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
@@ -36,7 +40,7 @@ class HostOnPhoneTest {
     fun stop() = HostService.stop(context)
 
     @Test
-    fun aGuestAndTheHostScreenShareOneCounter() = runBlocking {
+    fun aGuestJoinsAndPaysTheHost() = runBlocking {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
         }
@@ -45,26 +49,46 @@ class HostOnPhoneTest {
         instrumentation.runOnMainSync { activity.findViewById<View>(R.id.host).performClick() }
 
         withTimeout(60.seconds) {
-            val port = (HostService.state.first { it is HostService.State.Running } as HostService.State.Running).port
+            val page = (HostService.state.first { it is HostService.State.Running } as HostService.State.Running).page
             HttpClient(CIO) { install(WebSockets) }.use { client ->
-                client.webSocket("ws://127.0.0.1:$port/live") {
-                    // Two phones means the host's own screen has connected too.
-                    while (true) {
-                        val text = (incoming.receive() as? Frame.Text)?.readText() ?: continue
-                        if (Json.decodeFromString<Snapshot>(text).phones == 2) break
-                    }
-                    send(Frame.Text("""{"id":"guest","add":1}"""))
-                    while (shownCount(activity.findViewById(R.id.game)) != "\"1\"") delay(200.milliseconds)
+                client.webSocket(page.replace("http", "ws").replaceAfter("#", "").replace("#", "live")) {
+                    say(Hello("the-guest-phones-secret"))
+                    say(Message("join", Body.Join("Guest")))
+                    // The host's own screen shows the guest, then its player joins and starts the game.
+                    val screen = activity.findViewById<WebView>(R.id.game)
+                    until(screen, "document.body.textContent.indexOf('Guest') >= 0")
+                    val type = "var box = document.getElementById('name'); box.value = 'Host';" +
+                        "box.dispatchEvent(new Event('input', {bubbles: true}));"
+                    evaluate(screen, type)
+                    until(screen, "$PRESS('Join')")
+                    until(screen, "$PRESS('Start the game')")
+                    until(screen, "document.querySelector('.balance output') != null")
+                    say(Message("pay", Body.Play("p1", Pay(listOf(Account.Player("p2")), 50))))
+                    until(screen, "document.querySelector('.balance output').textContent.indexOf('1,650') >= 0")
                 }
             }
         }
     }
 
-    private suspend fun shownCount(page: WebView): String {
+    private suspend inline fun <reified T> DefaultClientWebSocketSession.say(message: T) =
+        send(Frame.Text(protocol.encodeToString(message)))
+
+    private suspend fun until(page: WebView, condition: String) {
+        while (evaluate(page, condition) != "true") delay(200.milliseconds)
+    }
+
+    private suspend fun evaluate(page: WebView, script: String): String {
         val answer = CompletableDeferred<String>()
-        instrumentation.runOnMainSync {
-            page.evaluateJavascript("(document.querySelector('.count') || {}).textContent") { answer.complete(it) }
-        }
+        instrumentation.runOnMainSync { page.evaluateJavascript(script) { answer.complete(it) } }
         return answer.await()
+    }
+
+    private companion object {
+        /** Presses the button with this label, and says whether it could. Written for old browsers. */
+        const val PRESS = "(function (label) {" +
+            "var buttons = document.querySelectorAll('button');" +
+            "for (var i = 0; i < buttons.length; i++) {" +
+            "if (buttons[i].textContent === label && !buttons[i].disabled) { buttons[i].click(); return true; } }" +
+            "return false; })"
     }
 }

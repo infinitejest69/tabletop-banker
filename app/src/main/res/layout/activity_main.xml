@@ -9,9 +9,11 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="20dp">
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="8dp">
 
         <TextView
+            android:id="@+id/title"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:accessibilityHeading="true"
@@ -29,27 +31,6 @@
             android:textColor="@color/ink"
             android:textSize="17sp" />
 
-        <ImageView
-            android:id="@+id/code"
-            android:layout_width="180dp"
-            android:layout_height="180dp"
-            android:layout_gravity="center_horizontal"
-            android:layout_marginTop="12dp"
-            android:contentDescription="@string/join_code"
-            android:visibility="gone" />
-
-        <TextView
-            android:id="@+id/address"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:gravity="center_horizontal"
-            android:textColor="@color/ink"
-            android:textIsSelectable="true"
-            android:textSize="20sp"
-            android:textStyle="bold"
-            android:visibility="gone" />
-
         <!-- Nearby games, added as they are found. -->
         <LinearLayout
             android:id="@+id/games"
@@ -60,7 +41,7 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:gravity="end"
             android:orientation="horizontal">
 
             <Button
