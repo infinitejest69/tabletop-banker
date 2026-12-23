@@ -60,4 +60,9 @@ function status({ online, snapshot, waiting }: View): string {
   return waiting.length > 0 ? "Reconnecting. Your changes will be sent." : "Reconnecting…";
 }
 
+// Preact needs this, and browsers from before 2019 do not have it.
+if (!("queueMicrotask" in window)) {
+  Object.assign(window, { queueMicrotask: (task: () => void) => void Promise.resolve().then(task) });
+}
+
 render(<App />, document.getElementById("app")!);

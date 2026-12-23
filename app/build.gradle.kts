@@ -101,6 +101,7 @@ androidComponents {
 
 dependencies {
     implementation(project(":server"))
+    implementation(libs.coroutines.android)
     implementation(libs.zxing.core)
     androidTestImplementation(libs.test.runner)
     androidTestImplementation(libs.test.junit)
