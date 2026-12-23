@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.tabletopbanker.server.GameHost
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -36,6 +37,7 @@ class HostService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var host: GameHost? = null
+    private var announcement: AutoCloseable? = null
     private var awake: PowerManager.WakeLock? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -50,6 +52,7 @@ class HostService : Service() {
     override fun onDestroy() {
         scope.cancel()
         awake?.release()
+        announcement?.close()
         val stopping = host
         // Stopping waits for connections to close, which must not block the screen.
         Thread { stopping?.stop() }.start()
@@ -66,7 +69,9 @@ class HostService : Service() {
         current.value = State.Starting
         scope.launch {
             current.value = try {
-                State.Running(startOnFreePort(host))
+                val port = startOnFreePort(host)
+                withContext(Dispatchers.Main) { announcement = NearbyGames(this@HostService).announce(port) }
+                State.Running(port)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (problem: Exception) {

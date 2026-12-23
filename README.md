@@ -6,7 +6,7 @@ An Android app that replaces the paper money in property-trading board games. Yo
 
 ## Install
 
-Only the host needs the app. Everyone else joins in their browser, on Android or iPhone.
+Only the host needs the app. Everyone else can join in their browser, on Android or iPhone.
 
 Scan this with the Android phone that will host, then open the file it downloads. Android will ask you to allow installs from your browser.
 
@@ -26,7 +26,7 @@ You can also get it from the [releases page](https://github.com/infinitejest69/t
 
 ## How it works
 
-One Android phone hosts the game over your wifi. Other players scan a code on the host's screen and play in their browser. There are no accounts, and your game stays on your own network.
+One Android phone hosts the game over your wifi. Other players scan a code on the host's screen and play in their browser, or tap **Join a game** in the app to find it. There are no accounts, and your game stays on your own network.
 
 ## Boards
 

@@ -1,9 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Tabletop Banker</string>
-    <string name="intro">Host a game on this phone. Other players join in their browser, so only the host needs the app.</string>
+    <string name="intro">Host a game here, or join one on the same wifi. Players without the app can join in their browser.</string>
     <string name="host">Host a game</string>
     <string name="stop">Stop hosting</string>
+    <string name="join_game">Join a game</string>
+    <string name="cancel">Cancel</string>
+    <string name="leave">Leave game</string>
+    <string name="searching">Looking for games on this wifi…</string>
+    <string name="pick">Choose a game to join.</string>
+    <string name="game_on">Game on %1$s</string>
+    <string name="type_address">Type the address instead</string>
+    <string name="type_address_help">Type the address shown under the host\'s code, such as 192.168.1.20:8080.</string>
+    <string name="wrong_address">That is not a game address. It should look like 192.168.1.20:8080.</string>
+    <string name="unreachable">That game did not answer. Check that it is still being hosted and that both devices are on the same wifi.</string>
+    <string name="joined">You have joined a game.</string>
     <string name="share_app">Share the app</string>
     <string name="starting">Starting…</string>
     <string name="failed">The game could not start. Close other apps that share files or host games, then try again.</string>

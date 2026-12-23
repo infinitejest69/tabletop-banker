@@ -50,6 +50,13 @@
             android:textStyle="bold"
             android:visibility="gone" />
 
+        <!-- Nearby games, added as they are found. -->
+        <LinearLayout
+            android:id="@+id/games"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -57,20 +64,21 @@
             android:orientation="horizontal">
 
             <Button
-                android:id="@+id/share"
+                android:id="@+id/join"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
+                android:backgroundTint="@color/blue"
                 android:minHeight="52dp"
-                android:text="@string/share_app"
+                android:text="@string/join_game"
                 android:textAllCaps="false"
+                android:textColor="@android:color/white"
                 android:textSize="17sp" />
 
             <Button
                 android:id="@+id/host"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
                 android:layout_weight="1"
                 android:backgroundTint="@color/blue"
                 android:minHeight="52dp"
@@ -79,6 +87,15 @@
                 android:textColor="@android:color/white"
                 android:textSize="17sp" />
         </LinearLayout>
+
+        <Button
+            android:id="@+id/share"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="52dp"
+            android:text="@string/share_app"
+            android:textAllCaps="false"
+            android:textSize="17sp" />
     </LinearLayout>
 
     <WebView

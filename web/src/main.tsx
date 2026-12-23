@@ -26,8 +26,8 @@ function App() {
 
   const { online, snapshot, waiting } = view;
   const count = (snapshot?.count ?? 0) + waiting.reduce((sum, command) => sum + command.add, 0);
-  // The host's own screen runs inside the app already.
-  const canInstall = /Android/.test(navigator.userAgent) && location.hostname !== "127.0.0.1";
+  // The app shows this page too, and Android marks that with "wv".
+  const canInstall = /Android/.test(navigator.userAgent) && !/; wv\)/.test(navigator.userAgent);
 
   return (
     <main>

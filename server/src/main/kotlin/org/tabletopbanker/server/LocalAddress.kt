@@ -26,6 +26,20 @@ object LocalAddress {
         }
         ?.address
 
+    /**
+     * Turns an address someone typed, such as 192.168.1.20 or 192.168.1.20:8080, into a link to that game.
+     * Returns null unless it is on a home network, so the app never opens a site from the internet.
+     */
+    fun gameUrl(typed: String): String? {
+        val match = ADDRESS.matchEntire(typed.trim().removePrefix("http://").trimEnd('/')) ?: return null
+        val (a, b, c, d) = match.destructured.toList().take(4).map { it.toInt() }
+        val port = match.groupValues[5].ifEmpty { GameHost.PORT.toString() }.toInt()
+        val home = a == 10 || (a == 172 && b in 16..31) || (a == 192 && b == 168)
+        if (!home || maxOf(b, c, d) > 255 || port !in 1..65535) return null
+        return "http://$a.$b.$c.$d:$port/"
+    }
+
+    private val ADDRESS = Regex("""(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?::(\d{1,5}))?""")
     private val WIFI = listOf("wlan", "swlan", "ap", "wl", "eth", "en")
     private val UNREACHABLE =
         listOf("rmnet", "ccmni", "pdp", "tun", "ppp", "wg", "tailscale", "docker", "br-", "veth", "virbr")

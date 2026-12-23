@@ -42,7 +42,7 @@ Host phone (Android)
 ├── Event log        saved on the phone
 └── Player screens   the web client in a WebView
 
-Every guest          a browser, loading the web client from the host
+Every guest          a browser or the app, loading the web client from the host
 ```
 
 iPhone players need a web page, so the player screens are built once as a web client and used everywhere. Only the host has to install the app. Kotlin covers hosting, saving and permissions.
@@ -53,7 +53,7 @@ iPhone players need a web page, so the player screens are built once as a web cl
 |---|---|---|
 | `engine/` | Plain Kotlin module | The rules run in fast tests without a phone |
 | `server/` | Ktor with the CIO engine | Serves the web client and WebSockets from one Kotlin process |
-| `app/` | Android, Kotlin | Hosting, storage and permissions |
+| `app/` | Android, Kotlin | Hosting, finding nearby games, storage and permissions |
 | `web/` | TypeScript, Preact, Vite | Small download for guests, and one set of screens |
 | `boards/` | JSON files with a schema | Boards can be swapped without touching code |
 
@@ -151,7 +151,7 @@ Each milestone ends with something that can be used or tested. Do not start the 
 ### 2. Joining and money
 
 - [ ] Create a game: names, starting cash, bank type, private balances, centre pot
-- [ ] Join by scanning the host's QR code
+- [ ] Join by scanning the host's QR code, or from the list of nearby games in the app
 - [ ] Several players on one phone, with a clear way to switch
 - [ ] Account screen, payments, requests and the centre pot
 - [ ] Bank tab: approvals for the banker, a view-only log for everyone else

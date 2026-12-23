@@ -107,4 +107,13 @@ class GameHostTest {
         assertNull(LocalAddress.best(listOf(vpn, mobile)))
         assertEquals("10.0.0.5", LocalAddress.best(listOf(vpn, mobile, usb, wifi)))
     }
+
+    @Test
+    fun aTypedAddressMustBeOnAHomeNetwork() {
+        assertEquals("http://192.168.0.7:8080/", LocalAddress.gameUrl(" 192.168.0.7 "))
+        assertEquals("http://10.0.0.7:41000/", LocalAddress.gameUrl("http://10.0.0.7:41000/"))
+        for (wrong in listOf("", "example.com", "8.8.8.8", "172.32.0.1", "10.0.0.999", "10.0.0.7:99999", "10.0.0.7@example.com")) {
+            assertNull(LocalAddress.gameUrl(wrong), wrong)
+        }
+    }
 }
