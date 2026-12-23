@@ -42,11 +42,10 @@ Host phone (Android)
 ├── Event log        saved on the phone
 └── Player screens   the web client in a WebView
 
-Android guest        the app, showing the same web client
-iPhone guest         Safari, loading the web client from the host
+Every guest          a browser, loading the web client from the host
 ```
 
-iPhone players need a web page, so the player screens are built once as a web client and used everywhere. Kotlin covers hosting, saving, finding games and permissions.
+iPhone players need a web page, so the player screens are built once as a web client and used everywhere. Only the host has to install the app. Kotlin covers hosting, saving and permissions.
 
 ### Parts
 
@@ -54,7 +53,7 @@ iPhone players need a web page, so the player screens are built once as a web cl
 |---|---|---|
 | `engine/` | Plain Kotlin module | The rules run in fast tests without a phone |
 | `server/` | Ktor with the CIO engine | Serves the web client and WebSockets from one Kotlin process |
-| `app/` | Android, Kotlin | Hosting, storage, discovery and permissions |
+| `app/` | Android, Kotlin | Hosting, storage and permissions |
 | `web/` | TypeScript, Preact, Vite | Small download for guests, and one set of screens |
 | `boards/` | JSON files with a schema | Boards can be swapped without touching code |
 
@@ -77,7 +76,7 @@ Pin exact versions in milestone 0. Test Ktor CIO on a real phone in that milesto
 
 ### Android constraints
 
-- Apps that target Android 17 (API 37) must ask for the `ACCESS_LOCAL_NETWORK` permission before using the local network. Explain why before asking, and show a way forward if it is refused.
+- The app targets Android 16 (API 36) for now. Apps that target Android 17 (API 37) must ask for the `ACCESS_LOCAL_NETWORK` permission before using the local network. Explain why before asking, and show a way forward if it is refused.
 - Hosting needs a foreground service so the game survives the screen turning off. The `connectedDevice` type fits, and needs its own permission from Android 14.
 - Some guest wifi networks stop phones from reaching each other. Detect this and suggest a phone hotspot.
 - Safari may sleep during a game. Reconnecting has to be quick and automatic.
@@ -133,10 +132,11 @@ Each milestone ends with something that can be used or tested. Do not start the 
 
 ### 0. Foundations
 
-- [ ] Gradle project with the modules above, and the web client building into the app
-- [ ] Continuous integration: engine tests, web tests, a debug build
-- [ ] Board schema and one original board
+- [x] Gradle project with the modules above, and the web client building into the app
+- [ ] Continuous integration: engine tests, web tests, a debug build, and hosting on an emulated phone
+- [x] Board schema and one original board
 - [ ] Trial: a phone hosts a page that a second Android phone and an iPhone can open
+- [ ] Install by QR code, from a signed release on GitHub
 
 **Done when** all three phones show the same live counter, and it recovers after wifi is turned off and on.
 
@@ -151,7 +151,7 @@ Each milestone ends with something that can be used or tested. Do not start the 
 ### 2. Joining and money
 
 - [ ] Create a game: names, starting cash, bank type, private balances, centre pot
-- [ ] Join by QR code, or from a list of nearby games in the app
+- [ ] Join by scanning the host's QR code
 - [ ] Several players on one phone, with a clear way to switch
 - [ ] Account screen, payments, requests and the centre pot
 - [ ] Bank tab: approvals for the banker, a view-only log for everyone else
@@ -193,7 +193,6 @@ Each milestone ends with something that can be used or tested. Do not start the 
 - [ ] Board editor, with import and export
 - [ ] Net worth over time, best-earning property and final rankings
 - [ ] Accessibility pass: large text, screen readers, and no meaning carried by colour alone
-- [ ] Signed release builds on GitHub, with install instructions
 
 **Done when** someone outside the project can install the app, enter their own board and finish a game.
 

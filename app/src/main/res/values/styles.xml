@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="sun">#F7C843</color>
+    <color name="ink">#1D1A3D</color>
+    <color name="blue">#3B34C9</color>
+
+    <style name="App" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">@color/blue</item>
+        <item name="android:colorPrimary">@color/sun</item>
+        <item name="android:colorPrimaryDark">@color/sun</item>
+        <item name="android:statusBarColor">@color/sun</item>
+        <item name="android:textColorPrimary">@color/ink</item>
+        <item name="android:windowBackground">@color/sun</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>

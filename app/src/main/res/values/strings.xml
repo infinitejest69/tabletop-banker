@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Tabletop Banker</string>
+    <string name="intro">Host a game on this phone. Other players join in their browser, so only the host needs the app.</string>
+    <string name="host">Host a game</string>
+    <string name="stop">Stop hosting</string>
+    <string name="share_app">Share the app</string>
+    <string name="starting">Starting…</string>
+    <string name="failed">The game could not start. Close other apps that share files or host games, then try again.</string>
+    <string name="join">Scan this to join, or type the address into a browser. Everyone must be on the same wifi.</string>
+    <string name="no_wifi">This phone is not on wifi. Connect to wifi or turn on your hotspot, and the code will appear here.</string>
+    <string name="join_code">Code for joining the game</string>
+    <string name="install_title">Get the app</string>
+    <string name="install">Scan this with an Android phone, then open the file it downloads.</string>
+    <string name="install_code">Code for installing the app</string>
+    <string name="done">Done</string>
+    <string name="channel">Hosting a game</string>
+    <string name="hosting">Hosting a game</string>
+    <string name="hosting_detail">Players can stay connected while your screen is off.</string>
+    <!-- Always leads to the newest release. -->
+    <string name="install_url" translatable="false">https://github.com/infinitejest69/tabletop-banker/releases/latest/download/tabletop-banker.apk</string>
+</resources>
